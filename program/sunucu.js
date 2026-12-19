@@ -113,10 +113,11 @@ function izin(q, y, v, b) {
 // ---------- Güncelleme ----------
 // Tek dosya: {tur, surum, notlar, dosyalar:{ad: base64}, veri:[işlem]}. Önce kopyada denenir, açılmazsa hiçbir şey değişmez.
 const SURUM = oku(path.join(__dirname, 'surum.json')) || { surum: '0' }, DOS = /^(sunucu\.js|surum\.json|ekran\/[a-z0-9]+\.(js|html|css|png|ico|woff2))$/;
+const surumNo = x => { const [a, b] = String(x).split('.'); return +a * 1000 + +(b || 0); };
 function guncBak(g) {
   if (g?.tur !== 'bun-kasa-guncelleme' || !/^\d{6}\.\d+$/.test(g.surum) || typeof g.dosyalar !== 'object') red('Bu dosya BuN Kasa güncellemesi değil'); temiz(g);
   for (const [a, v] of Object.entries(g.dosyalar)) if (!DOS.test(a) || typeof v !== 'string') red('Dosya bozuk: ' + a); for (const i of g.veri || []) { const [k, id, f] = String(i[0]).split('/'); if (!KOL.includes(k) || !id || f !== undefined) red('Dosya bozuk'); }
-  const n = x => { const [a, b] = String(x).split('.'); return +a * 1000 + +(b || 0); }; if (n(g.surum) <= n(SURUM.surum)) red(`Bu sürüm (${g.surum}) zaten kurulu ya da daha eski. Kurulu olan: ${SURUM.surum}`); return g;
+  if (surumNo(g.surum) <= surumNo(SURUM.surum)) red(`Bu sürüm (${g.surum}) zaten kurulu ya da daha eski. Kurulu olan: ${SURUM.surum}`); return g;
 }
 const kopyala = (a, b) => fs.cpSync(a, b, { recursive: true, force: true, filter: f => !/ilk-veri\.json$/.test(f) }), yazDos = (k, d) => { for (const [a, v] of Object.entries(d)) fs.writeFileSync(path.join(k, a), Buffer.from(v, 'base64')); };
 async function dene(k, veri) {
@@ -137,7 +138,8 @@ async function guncelle(g) {
     if (!await dene(path.join(t, 'p'), path.join(t, 'v'))) red('Yeni sürüm bu bilgisayarda açılmadı, eskisi çalışmaya devam ediyor. Bana yaz.');
     kaydet(); fs.rmSync(eski, { recursive: true, force: true }); kopyala(__dirname, eski);
     try { yazDos(__dirname, g.dosyalar); } catch (e) { kopyala(eski, __dirname); throw e; }
-    if (g.veri?.length) islem(g.veri); kaydet();
+    // Kayıt değişiklikleri [yol, veri, birleştir, sürüm]: kurulu sürümden eski olanlar tekrar uygulanmaz
+    const v = (g.veri || []).filter(i => !i[3] || surumNo(i[3]) > surumNo(SURUM.surum)).map(i => i.slice(0, 3)); if (v.length) islem(v); kaydet();
   } finally { guncelleniyor = false; try { fs.rmSync(t, { recursive: true, force: true }); } catch { } }
 }
 

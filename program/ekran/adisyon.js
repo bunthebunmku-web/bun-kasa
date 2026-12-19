@@ -26,9 +26,9 @@ function adisyonEkr() {
 const kisaAd = i => (urun(i)?.ad || '?').replace(/ Özel Soslu/, '').replace(/ BuN$/, ''), sosAd = l => { const m = {}; for (const i of l || []) { const a = (urun(i)?.ad || '?').replace(/ Özel BuN Sos$| Sos$/, ''); m[a] = (m[a] || 0) + 1; } return Object.entries(m).map(([a, n]) => n > 1 ? a + ' ×' + n : a).join(', '); };
 const MEY = [['cilek', 'Çilek'], ['muz', 'Muz'], ['kivi', 'Kivi']], meyList = v => v === 'ikisi' ? ['cilek', 'kivi'] : v ? v.split('+') : [], meyAd = v => MEY.filter(m => meyList(v).includes(m[0])).map(m => kucuk(m[1])).join(' + '), icAd = l => { const m = {}; for (const i of l || []) { const a = (urun(i)?.ad || '?').replace(/ \d+ cl$/, ''); m[a] = (m[a] || 0) + 1; } return Object.entries(m).map(([a, n]) => n > 1 ? a + ' ×' + n : a).join(', '); };
 // Ürünün altındaki ayrıntı: her BuN ve sosu (ya da meyvesi) ayrı satır, sonra içecek ve not
-const altSatir = l => {
-  const ics = n => l.is?.[n]?.length ? ` (${sosAd(l.is[n]).replace(/, /g, ' + ')})` : '', a = l.sec?.length ? l.sec.map((i, n) => { const d = urun(i)?.meyve ? meyAd(l.mv?.[n]) : sosHak(i) ? sosAd(l.ss?.[n]) : ''; return `${n + 1}. ${kisaAd(i)}${ics(n)}${d ? ': ' + d : ''}`; }) : l.mv?.[0] ? ['Meyve: ' + meyAd(l.mv[0])] : l.ss?.[0]?.length && sosHak(l.i) ? [`Yanına sos: ${sosAd(l.ss[0])}`] : [];
-  if (!l.sec?.length && l.is?.[0]) a.unshift(`İçinde: ${sosAd(l.is[0]) || 'sossuz'}`);
+const yanSos = l => 'Yan Soslar: ' + sosAd(l).replace(/, /g, ' + '), altSatir = l => {
+  const ics = n => l.is?.[n]?.length ? ` (${sosAd(l.is[n]).replace(/, /g, ' + ')})` : '', a = l.sec?.length ? l.sec.flatMap((i, n) => { const d = urun(i)?.meyve ? meyAd(l.mv?.[n]) : ''; return [`${n + 1}. ${kisaAd(i)}${ics(n)}${d ? ': ' + d : ''}`, ...(sosHak(i) && l.ss?.[n]?.length ? ['\u00a0\u00a0\u00a0\u00a0' + yanSos(l.ss[n])] : [])]; }) : l.mv?.[0] ? ['Meyve: ' + meyAd(l.mv[0])] : l.ss?.[0]?.length && sosHak(l.i) ? [yanSos(l.ss[0])] : [];
+  if (!l.sec?.length && l.is?.[0]) a.unshift(`İçinde: ${sosAd(l.is[0]).replace(/, /g, ' + ') || 'sossuz'}`);
   if (l.ic) a.push('İçecek: ' + (icAd(l.ic) || 'istemedi')); for (const y of l.yan || []) a.push(yanAd(y)); if (l.not) a.push(l.not); return a.length ? `<span class="mute alt2">${a.map(esc).join('<br>')}</span>` : '';
 };
 // Menünün içindekiler, madde madde
@@ -71,7 +71,7 @@ function secForm(b, u, lid) {
     if (!tek) al.push({ id: 'h' + i, t: 'bas', l: i < N ? `${i + 1}. BuN` : `${i + 1}. ${kisaAd(sabit[i - N])} BuN` });
     if (i < N) al.push({ id: 'b' + i, l: 'Hangisi?', t: 'cip', o: bl.map(x => [x.id, kisaAd(x.id)]), v: e?.sec?.[i] });
     if (icl.length) al.push({ id: 's' + i, l: 'İçindeki sos', t: 'cok', tekil: 1, o: icl, yok: 'Sossuz', max: () => icl.length, eger: x => icSoslu(x, i), v: e ? (e.is?.[i]?.length ? [...e.is[i]] : ['-']) : [icl[0][0]] });
-    if (sl.length) al.push({ id: 'c' + i, l: 'Yanına sos', t: 'cok', secimsiz: 1, o: sl, max: x => hak(x, i), et: x => `Yanına sos (isteğe bağlı, en fazla ${hak(x, i)})`, eger: x => hak(x, i) > 0, v: e ? [...(e.ss?.[i] || [])] : [] });
+    if (sl.length) al.push({ id: 'c' + i, l: 'Yan soslar', t: 'cok', secimsiz: 1, o: sl, max: x => hak(x, i), et: x => `Yan soslar (isteğe bağlı, en fazla ${hak(x, i)})`, eger: x => hak(x, i) > 0, v: e ? [...(e.ss?.[i] || [])] : [] });
     al.push({ id: 'm' + i, l: 'Meyvesi', t: 'cok', tekil: 1, secimsiz: 1, o: MEY, max: () => 3, et: () => `Meyvesi (üçü birden +${para(kiviF())})`, v: e ? meyList(e.mv?.[i]) : ['cilek', 'muz'], eger: x => meyveli(x, i) });
   }
   if (IN) al.push({ id: 'hi', t: 'bas', l: u.icL?.length ? 'İçecek' : 'Kutu içecek' }, { id: 'ic', l: 'İçecek', t: 'cok', o: kl, yok: 'İstemiyor', max: () => IN, et: x => `Seçilen ${(x.ic || []).filter(y => y !== '-').length}/${IN}`, v: e ? (e.ic || []).filter(i => kl.some(k => k[0] === i)).slice(0, IN).concat(e.ic && !(e.ic || []).some(i => kl.some(k => k[0] === i)) ? ['-'] : []) : [] });

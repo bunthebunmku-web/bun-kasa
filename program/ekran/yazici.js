@@ -2,7 +2,9 @@
 const yzc = () => ({ en: 80, alt: '', ...(IS.yazici || {}) });
 const fisBas = (b, ad) => `${window.LOGO ? `<img src="${window.LOGO}" alt="">` : ''}<h1>${esc(ad)}</h1><p class="bg">${esc(baslik(b))}</p><p>${new Date().toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>`;
 const fisMus = b => [b.tel && telYaz(b.tel), b.tes ? 'Gelip alacak' : b.adres, b.not].filter(Boolean).map(x => `<p>${esc(x)}</p>`).join('');
-function fisMutfak(b, l = C.adisyon(b).sat.filter(x => !x.hz)) { return l.length ? `${fisBas(b, 'MUTFAK')}<hr>${l.map(x => `<div class="mk"><b>${x.n} × ${esc(x.ad)}</b>${altSatir(x)}</div>`).join('<hr>')}<hr>${b.not ? `<p><b>${esc(b.not)}</b></p>` : ''}` : ''; }
+// Not yoksa da yazılır: mutfak, notun unutulmadığını görür
+const notlar = (b, l) => { const n = [b.not && esc(b.not), ...l.filter(x => x.not).map(x => `${esc(x.ad)}: ${esc(x.not)}`)].filter(Boolean); return `<div class="not"><b>Notlar:</b> ${n.length ? n.join('<br>') : 'Yok'}</div>`; };
+function fisMutfak(b, l = C.adisyon(b).sat.filter(x => !x.hz)) { return l.length ? `${fisBas(b, 'MUTFAK')}<hr>${l.map(x => `<div class="mk"><b>${x.n} × ${esc(x.ad)}</b>${altSatir(x)}</div>`).join('<hr>')}<hr>${notlar(b, l)}<hr><p class="sef">Eline sağlık ŞEF</p>` : ''; }
 function fisHesap(b) {
   const t = C.adisyon(b), r = (a, c, k = '') => `<div class="r ${k}"><span>${a}</span><span>${c}</span></div>`; if (!t.sat.length) return '';
   return `${fisBas(b, IS.ad || 'BuN the BuN HMKÜ')}${fisMus(b)}<hr>${t.sat.map(l => r(`${l.n} × ${esc(l.ad)}${altSatir(l)}`, l.ik ? 'İkram' : para(l.n * l.f))).join('')}<hr>${t.ind ? r('Ara toplam', para(t.ara)) + r('İndirim', '−' + para(t.ind)) : ''}${r('TOPLAM', para(t.top), 'bg')}${t.od.map(o => r(esc(o.s), para(o.t))).join('')}${t.odenen && t.kalan > 0 ? r('Kalan', para(t.kalan)) : ''}<hr>${yzc().alt ? `<p>${esc(yzc().alt)}</p>` : ''}<p>Bilgi fişidir, mali değeri yoktur.</p>`;
@@ -33,7 +35,7 @@ const cal = () => { try { sesC ??= new AudioContext(); sesC.resume(); const t = 
 function gelenCiz() {
   const e = $('#gelen'), l = (BEN ? BEN.yerel : innerWidth >= 700) ? bekFis() : [], a = l.flatMap(x => x.l.map(y => y.id)), yeni = a.some(i => !calan.has(i)); calan = new Set(a); if (yeni) cal();
   if (!l.length) { if (e.open) e.close(); e.innerHTML = e._h = ''; return; }
-  const { b, l: s } = l[0], h = `<div class="fb"><h2>Yeni sipariş</h2>${l.length > 1 ? `<span class="pil">${l.length} sipariş bekliyor</span>` : ''}</div><p class="gm">${esc(baslik(b))}</p>${b.acan ? `<p class="mute">Alan: ${esc(b.acan)}</p>` : ''}${s.map(x => `<div class="gk"><b>${x.n} × ${esc(x.ad)}</b>${altSatir(x)}</div>`).join('')}${b.not ? `<p><b>Not:</b> ${esc(b.not)}</p>` : ''}<div class="son"><button data-g="gtamam" data-id="${esc(b.id)}">Kapat</button><button class="k" data-g="gbas" data-id="${esc(b.id)}">Yazdır</button></div>`;
+  const { b, l: s } = l[0], h = `<div class="fb"><h2>Yeni sipariş</h2>${l.length > 1 ? `<span class="pil">${l.length} sipariş bekliyor</span>` : ''}</div><p class="gm">${esc(baslik(b))}</p>${b.acan ? `<p class="mute">Alan: ${esc(b.acan)}</p>` : ''}${s.map(x => `<div class="gk"><b>${x.n} × ${esc(x.ad)}</b>${altSatir(x)}</div>`).join('')}${notlar(b, s)}<div class="son"><button data-g="gtamam" data-id="${esc(b.id)}">Kapat</button><button class="k" data-g="gbas" data-id="${esc(b.id)}">Yazdır</button></div>`;
   if (e._h !== h) e.innerHTML = e._h = h; if (!e.open) { e.showModal(); e.querySelector('.k').focus(); }
 }
 $('#gelen').addEventListener('cancel', e => e.preventDefault());
