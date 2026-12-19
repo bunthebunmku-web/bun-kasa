@@ -9,11 +9,28 @@ function fisHesap(b) {
   const t = C.adisyon(b), r = (a, c, k = '') => `<div class="r ${k}"><span>${a}</span><span>${c}</span></div>`; if (!t.sat.length) return '';
   return `${fisBas(b, IS.ad || (window.LOGO ? '' : 'BuN the BuN HMKÜ'))}${fisMus(b)}<hr>${t.sat.map(l => r(`${l.n} × ${esc(l.ad)}${altSatir(l)}`, l.ik ? 'İkram' : para(l.n * l.f))).join('')}<hr>${t.ind ? r('Ara toplam', para(t.ara)) + r('İndirim', '−' + para(t.ind)) : ''}${r('TOPLAM', para(t.top), 'bg')}${t.od.map(o => r(esc(o.s), para(o.t))).join('')}${t.odenen && t.kalan > 0 ? r('Kalan', para(t.kalan)) : ''}<hr>${yzc().alt ? `<p>${esc(yzc().alt)}</p>` : ''}<p>Bilgi fişidir, mali değeri yoktur.</p>`;
 }
-async function yazdir(ic) {
+// Fişi ekrandaki yerleşiminden siyah beyaz noktalara çevirir (203 dpi, milimetrede 8 nokta)
+function fisNokta(e, nokta) {
+  const k = e.getBoundingClientRect(), o = nokta / k.width, h = Math.ceil(k.height * o), c = document.createElement('canvas'); c.width = nokta; c.height = h; const x = c.getContext('2d', { willReadFrequently: true });
+  x.fillStyle = '#fff'; x.fillRect(0, 0, nokta, h); x.scale(o, o); x.translate(-k.left, -k.top); x.fillStyle = '#000'; x.textBaseline = 'alphabetic';
+  for (const m of e.querySelectorAll('img')) { const r = m.getBoundingClientRect(); x.drawImage(m, r.left, r.top, r.width, r.height); }
+  for (const z of e.querySelectorAll('hr')) { const r = z.getBoundingClientRect(); for (let a = r.left; a < r.right; a += 6) x.fillRect(a, r.top, Math.min(4, r.right - a), 1); }
+  const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), g = document.createRange();
+  for (let n; n = w.nextNode();) { const s = getComputedStyle(n.parentElement); x.font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`; for (const m of n.data.matchAll(/[^ \n\t]+/g)) { g.setStart(n, m.index); g.setEnd(n, m.index + m[0].length); const r = g.getClientRects()[0]; if (!r) continue; const f = x.measureText(m[0]), b = f.fontBoundingBoxAscent + f.fontBoundingBoxDescent; x.fillText(m[0], r.left, r.top + (r.height - b) / 2 + f.fontBoundingBoxAscent); } }
+  const p = x.getImageData(0, 0, nokta, h).data, gri = new Float32Array(nokta * h), sat = nokta / 8, v = new Uint8Array(sat * h); for (let i = 0; i < gri.length; i++) gri[i] = .3 * p[i * 4] + .59 * p[i * 4 + 1] + .11 * p[i * 4 + 2];
+  for (let y = 0, i = 0; y < h; y++) for (let a = 0; a < nokta; a++, i++) { const d = gri[i], s = d < 128, f = d < 100 || d > 225 ? 0 : d - (s ? 0 : 255); if (s) v[y * sat + (a >> 3)] |= 128 >> (a & 7); if (f) { if (a < nokta - 1) gri[i + 1] += f * .4375; if (y < h - 1) { if (a) gri[i + nokta - 1] += f * .1875; gri[i + nokta] += f * .3125; if (a < nokta - 1) gri[i + nokta + 1] += f * .0625; } } }
+  let t = ''; for (let i = 0; i < v.length; i += 8192) t += String.fromCharCode(...v.subarray(i, i + 8192)); return { sat, h, v: btoa(t) };
+}
+let fisSira = Promise.resolve();
+function yazdir(ic) { const r = fisSira.then(() => yazdir1(ic)); fisSira = r.catch(() => {}); return r; }
+async function yazdir1(ic) {
   if (!ic) { tost('Yazdırılacak ürün yok'); return false; }
-  const e = $('#fis'), en = +yzc().en || 80; e.innerHTML = ic; e.style.setProperty('--en', en + 'mm'); e.className = 'olc'; const boy = Math.max(40, Math.ceil(e.getBoundingClientRect().height * 25.4 / 96) + 8); e.className = '';
-  $('#fissayfa').textContent = `@page{size:${en}mm ${boy}mm;margin:0}`;
-  if (BEN) { await e.querySelector('img')?.decode().catch(() => {}); window.print(); return true; }
+  const e = $('#fis'), en = +yzc().en || 80, mm = en === 58 ? 48 : 72; e.innerHTML = ic; e.style.setProperty('--en', (BEN ? mm : en) + 'mm'); e.className = 'olc';
+  await Promise.all([...e.querySelectorAll('img')].map(m => m.decode().catch(() => {}))); await document.fonts.ready;
+  if (BEN) { try { const r = await YEREL.cek('fis', fisNokta(e, mm * 8)), j = await r.json(); if (r.ok && j.ok) { e.className = ''; return true; } if (!r.ok) { e.className = ''; tost(j.hata); return false; } } catch { e.className = ''; tost('Kasa sunucusuna ulaşılamadı, fiş çıkmadı'); return false; } }
+  // Fiş yazıcısı seçili değilse tarayıcıdan, tek sayfa
+  e.style.setProperty('--en', en + 'mm'); const boy = Math.max(40, Math.ceil(e.getBoundingClientRect().height * 25.4 / 96) + 10); e.className = ''; $('#fissayfa').textContent = `@page{size:${en}mm ${boy}mm;margin:0}`;
+  if (BEN) { window.print(); return true; }
   const w = window.DESK?.window; let ok = false; const acildi = () => ok = true;
   if (w?.print) return w.print().then(y => y !== false).catch(h => { tost(/^(EBUSY|ENOTSUP)/.test(h?.message) ? 'Pencereye bir kez dokunup tekrar Yazdır\'a bas' : 'Yazdırılamadı, yazıcıyı kontrol et'); return false; });
   addEventListener('beforeprint', acildi, { once: true }); try { window.print(); } catch { } setTimeout(() => { removeEventListener('beforeprint', acildi); if (!ok) tost('Fiş, bilgisayara kurulu uygulamadan yazdırılır'); }, 400);
@@ -22,7 +39,11 @@ async function yazdir(ic) {
 Object.assign(ACT, {
   fism: s => { const b = ady(s.id || S.ad); bas(b, C.adisyon(b).sat.filter(x => !x.hz)); }, gonder: () => { const b = ady(S.ad), l = C.adisyon(b).sat.filter(x => !x.gn && !x.hz), y = v => ({ l: Object.fromEntries(l.map(x => [x.id, v])) }), pc = BEN?.yerel || window.DESK?.window?.print; adYaz(b, y({ gn: Date.now(), bs: pc ? true : null }), 'Mutfağa gönderildi', [[`adisyon/${b.id}`, y({ gn: null, bs: null }), 1]]); if (pc) yazdir(fisMutfak(b, l)); },
   gbas: s => { const x = bekFis().find(y => y.b.id === s.id); if (x) bas(x.b, x.l); }, gtamam: s => { const x = bekFis().find(y => y.b.id === s.id); if (x) basildi(x.b, x.l); },  fish: () => yazdir(fisHesap(ady(S.ad))), fisk: s => yazdir(fisHesap(gunF(s.t)[s.id])),
-  yyazici: () => form('Yazıcı', [{ id: 'en', l: 'Fiş kağıdının genişliği', t: 'cip', o: [['80', '80 mm'], ['58', '58 mm']], v: String(yzc().en) }, { id: 'alt', l: 'Hesap fişinin altındaki yazı', v: yzc().alt, ph: 'Afiyet olsun' }], x => isYaz({ yazici: { en: +x.en, alt: x.alt.trim() } }, 'Yazıcı ayarı kaydedildi'), { ust: BEN ? '<p class="kutu">POS80\'i Windows\'ta varsayılan yazıcı yap. Fişler pencere açılmadan doğrudan oradan çıkar.</p>' : '<p class="kutu">Yazıcıyı önce Windows\'a tanıt, sonra fişi bilgisayara kurulu uygulamadan yazdır. Açılan pencerede yazıcını seç.</p>' }),
+  yyazici: async () => {
+    let l = []; if (BEN) { tost('Yazıcılar aranıyor…'); try { l = (await (await YEREL.cek('yazicilar')).json()).l || []; } catch { } $('#tost').hidden = true; }
+    form('Yazıcı', [...(BEN ? [{ id: 'ad', l: 'Fiş yazıcısı', t: 'cip', o: [['', 'Kendi bulsun'], ...l.map(y => [y.ad, y.ad]), ['-', 'Tarayıcıdan (PDF, A4)']], v: yzc().ad || '' }] : []), { id: 'en', l: 'Fiş kağıdının genişliği', t: 'cip', o: [['80', '80 mm'], ['58', '58 mm']], v: String(yzc().en) }, { id: 'alt', l: 'Hesap fişinin altındaki yazı', v: yzc().alt, ph: 'Afiyet olsun' }], x => isYaz({ yazici: { ad: x.ad || '', en: +x.en, alt: x.alt.trim() } }, 'Yazıcı ayarı kaydedildi'),
+      { ust: BEN ? '<p class="kutu">POS80\'i seç, kaydet, sonra deneme fişi yazdır. "Kendi bulsun" dersen adı POS80 gibi olan yazıcıyı kullanır. PDF yazıcısı A4\'tür, gerçek fiş gibi görünmez.<br><button type="button" style="margin-top:10px" data-git="1" data-g="yden">Deneme fişi yazdır</button></p>' : '<p class="kutu">Yazıcıyı önce Windows\'a tanıt, sonra fişi bilgisayara kurulu uygulamadan yazdır. Açılan pencerede yazıcını seç.</p>' }); },
+  yden: async () => { if (await yazdir(`${fisBas({ tip: 'masa', masa: 'DENEME' }, 'YAZICI')}<hr><div class="mk"><b>1 × Dana Etli BuN</b><span class="alt2">İçinde: Kırmızı<br>Yan Soslar: Sarı + Beyaz</span></div><hr><div class="r"><span>ğüşıöç ĞÜŞİÖÇ</span><span>1.440 ₺</span></div><hr><p>Yazı düzgünse ve kağıt kesildiyse tamam.</p>`)) tost('Deneme fişi gönderildi'); },
 });
 // Mutfağa gönderilen ama fişi basılmayan siparişler bilgisayarda sesli uyarı olarak kalır
 let sesC, calan = new Set(); addEventListener('pointerdown', () => { try { sesC ??= new AudioContext(); sesC.resume(); } catch { } });

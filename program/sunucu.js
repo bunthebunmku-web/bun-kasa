@@ -148,6 +148,40 @@ async function guncelle(g) {
   } finally { guncelleniyor = false; try { fs.rmSync(t, { recursive: true, force: true }); } catch { } }
 }
 
+// ---------- Fiş yazıcısı ----------
+// Noktalar ESC/POS olarak yazıcıya ham gönderilir: tek parça, 80'lik, sonunda kesilir. Sayfa boyu ve kenar boşluğu yok.
+const PS1 = `param($is)
+$ErrorActionPreference='Stop';[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false
+$j=[IO.File]::ReadAllText($is,[Text.Encoding]::UTF8)|ConvertFrom-Json
+if($j.liste){ConvertTo-Json -Compress @(Get-CimInstance Win32_Printer|%{@{ad=$_.Name;surucu=$_.DriverName;port=$_.PortName}});exit}
+Add-Type @'
+using System;using System.Runtime.InteropServices;
+public class HamYaz{
+[StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]public class B{public string ad;public string cikti;public string tur;}
+[DllImport("winspool.drv",CharSet=CharSet.Unicode,SetLastError=true)]static extern bool OpenPrinter(string n,out IntPtr h,IntPtr d);
+[DllImport("winspool.drv",CharSet=CharSet.Unicode,SetLastError=true)]static extern int StartDocPrinter(IntPtr h,int l,[In]B b);
+[DllImport("winspool.drv",SetLastError=true)]static extern bool StartPagePrinter(IntPtr h);
+[DllImport("winspool.drv",SetLastError=true)]static extern bool WritePrinter(IntPtr h,byte[] v,int n,out int y);
+[DllImport("winspool.drv")]static extern bool EndPagePrinter(IntPtr h);[DllImport("winspool.drv")]static extern bool EndDocPrinter(IntPtr h);[DllImport("winspool.drv")]static extern bool ClosePrinter(IntPtr h);
+static void K(bool s){if(!s)throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());}
+public static void Yaz(string n,byte[] v){IntPtr h;K(OpenPrinter(n,out h,IntPtr.Zero));try{B b=new B();b.ad="BuN fis";b.tur="RAW";K(StartDocPrinter(h,1,b)!=0);try{K(StartPagePrinter(h));int y;K(WritePrinter(h,v,v.Length,out y));EndPagePrinter(h);if(y!=v.Length)throw new Exception("eksik");}finally{EndDocPrinter(h);}}finally{ClosePrinter(h);}}}
+'@
+[HamYaz]::Yaz($j.yazici,[IO.File]::ReadAllBytes($j.dosya));'TAMAM'
+`;
+function ps(is) {
+  if (process.platform !== 'win32') return Promise.resolve(is.liste ? process.env.BUN_YAZICI || '[]' : (fs.copyFileSync(is.dosya, yol('son-fis.bin')), 'TAMAM'));
+  const d = yol(`is-${cr.randomBytes(4).toString('hex')}.json`), p = yol('yazici.ps1'); fs.writeFileSync(p, PS1); fs.writeFileSync(d, JSON.stringify(is));
+  return new Promise((ok, no) => { const c = spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32\\WindowsPowerShell\\v1.0\\powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File', p, d], { windowsHide: true }); let o = '', h = ''; const t = setTimeout(() => c.kill(), 20000); c.stdout.on('data', x => o += x); c.stderr.on('data', x => h += x); c.on('error', no); c.on('close', k => { clearTimeout(t); try { fs.unlinkSync(d); } catch { } k === 0 ? ok(o.trim()) : no(new Error(h.slice(0, 400) || 'çıkış ' + k)); }); });
+}
+let YZL = null; const yaziciListe = async () => { try { const l = JSON.parse(await ps({ liste: 1 }) || '[]'); YZL = [l].flat(2); } catch (e) { console.error('Yazıcılar okunamadı:', e.message); YZL = []; } return YZL; };
+const SANAL = /pdf|xps|onenote|fax|anydesk|microsoft print/i;
+async function fisYaz({ sat, h, v }) {
+  if (![48, 72].includes(sat) || !(Number.isInteger(h) && h > 0 && h < 12000)) red('Fiş hatalı'); const b = Buffer.from(String(v), 'base64'); if (b.length !== sat * h) red('Fiş hatalı');
+  let ad = V.ayar.get('isletme')?.yazici?.ad || ''; if (ad === '-') return false; if (!ad) { ad = (YZL?.length ? YZL : await yaziciListe()).find(y => !SANAL.test(y.ad) && /\bpos[-_ ]?\d|receipt|thermal|termal|\b(80|58) ?mm|\bxp-?[58]/i.test(y.ad + ' ' + y.surucu))?.ad; if (!ad) return false; } if (SANAL.test(ad)) return false;
+  const p = [Buffer.from([27, 64])]; for (let y = 0; y < h; y += 128) { const n = Math.min(128, h - y); p.push(Buffer.from([29, 118, 48, 0, sat, 0, n, 0]), b.subarray(y * sat, (y + n) * sat)); } p.push(Buffer.from([27, 100, 3, 29, 86, 66, 0]));
+  const d = yol(`fis-${cr.randomBytes(4).toString('hex')}.bin`); fs.writeFileSync(d, Buffer.concat(p)); try { await ps({ yazici: ad, dosya: d }); return true; } catch (e) { console.error('Fiş çıkmadı:', e.message); YZL = null; red(`Fiş çıkmadı. ${ad} açık ve bağlı mı, kontrol et.`); } finally { try { fs.unlinkSync(d); } catch { } }
+}
+
 // ---------- Ağ ----------
 const TUR = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon' };
 const BAS = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" };
@@ -171,6 +205,7 @@ async function bak(r, s) {
     if (!q) return yanit(s, 401, { hata: 'Giriş yap' });
     if (p === 'ben') return yanit(s, 200, { id: q.u.id, kasa: q.kasa });
     if (p === 'olay') { s.writeHead(200, { ...BAS, 'Content-Type': 'text/event-stream', Connection: 'keep-alive' }); const a = { q, res: s }; gonder(a, 'hepsi', tumu(q)); AKIS.add(a); r.on('close', () => AKIS.delete(a)); return; }
+    if (p === 'yazicilar' && q.yon) return yanit(s, 200, { l: (await yaziciListe()).filter(y => !SANAL.test(y.ad)).map(y => ({ ad: y.ad })) });
     if (p === 'kullanicilar' && q.yon) return yanit(s, 200, { kul: KUL.map(kulGor), adres: adresler(), surum: SURUM.surum, link: LINK });
     if (p === 'yedek' && q.yon) { s.writeHead(200, { ...BAS, 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="BuN-Kasa-Yedek_${gunu().slice(2).replace(/-/g, '')}.json"` }); return s.end(yedekMetni()); }
     if (/^[a-z]+\.js$/.test(p) && fs.existsSync(path.join(EKRAN, p))) return dosya(s, p);
@@ -193,6 +228,7 @@ async function bak(r, s) {
   const q = kim(r); if (!q) return yanit(s, 401, { hata: 'Giriş yap' });
   if (p === 'cikis') { const o = q.o.onceki; delete OTR[q.h]; kulYaz(); akisKes(x => x.h === q.h); return yanit(s, 200, { ok: 1 }, cerez(o && OTR[jh(o)] ? o : '')); }
   if (p === 'yaz') { const x = await govde(r); const l = izin(q, x.y, x.v ?? null, x.b); if (l.length) islem(l); return yanit(s, 200, { ok: 1 }); }
+  if (p === 'fis') { if (!q.yerel) red('Fiş kasa bilgisayarından çıkar'); return yanit(s, 200, await fisYaz(await govde(r, 4e6)) ? { ok: 1 } : { yok: 1 }); }
   if (p === 'guncelle' && q.yon) {
     const x = await govde(r, 6e7); if (x.link !== undefined) { LINK = x.link ? linkTemiz(x.link) : ''; kulYaz(); return yanit(s, 200, { link: LINK }); }
     const ham = x.g || await linktenAl(); if (!x.g && ham?.surum === SURUM.surum) return yanit(s, 200, { guncel: 1, surum: SURUM.surum }); const g = guncBak(ham); if (x.onay && x.surum && x.surum !== g.surum) red('Linkteki sürüm az önce değişti, tekrar Güncelle de.'); if (!x.onay) return yanit(s, 200, { surum: g.surum, notlar: g.notlar || [] });
