@@ -1,0 +1,18 @@
+/* BuN the BuN teması: siyah zemin, sarı bloklar, siyah yazı */
+:root,:root[data-theme]{color-scheme:only dark;--bg:#121212;--ink:#fff9ea;--mute:#bab4a4;--line:#3a372f;--fill:#23211c;--sari:#fbc116;--kara:#121212;--kirmizi:#ff8278}
+:focus-visible,header :focus-visible{outline-color:#fff}
+#kimde{background:#000}
+header{background:#121212;color:var(--ink);border-bottom:4px solid var(--sari)}header h1{color:var(--sari)}header button{border-color:#6b675c}
+button.k,.odebar button.s{background:var(--sari);color:var(--kara);border-color:var(--sari)}
+button.s,.ucbt button.k,.ucbt button.s{background:none;color:var(--sari);border-color:var(--sari)}
+.cip button.s{background:none}.kaydir button[aria-pressed=true]{background:var(--sari);color:var(--kara);border-color:var(--sari)}
+.para{background:#000}.yap button{background:#000}
+[data-s=ana] header{background:#121212 url(bant.png) center/cover;padding-block:clamp(8px,1.600vh,16px);border-bottom-width:6px}
+.marka{display:flex;flex-direction:column;align-items:center;width:max-content;margin:auto;background:var(--sari);padding:10px 20px 8px;color:#121212}header h1.marka{color:#121212}.marka img{height:clamp(64px,12vh,128px);display:block}.marka span{font-size:clamp(15px,2vh,20px);font-stretch:100%;letter-spacing:0;margin-top:5px}
+.kutucuk{background:var(--sari);border-color:var(--sari);color:#121212;border-radius:10px}.kutucuk:hover{border-color:#fff}.kutucuk svg{background:none}
+[data-s=ana] .kutucuk{gap:4px}[data-s=ana] .kutucuk svg{padding:4px}
+.urunler button{background:var(--sari);border-color:var(--sari);color:#121212;border-radius:10px}.urunler button:hover{border-color:#fff}.urunler .var{border-color:#fff;box-shadow:inset 0 0 0 3px #121212}.urunler i{background:#121212;color:var(--sari)}
+.masalar button{border-radius:10px}.masalar .dolu small{color:#3b3005}.oner button[aria-pressed=true] .mute{color:#3b3005}
+dialog{border-top:6px solid var(--sari)}#gelen{border-width:4px}#gelen .k{background:var(--sari);color:#121212}
+nav{background:#000;border-top:1px solid var(--line)}
+@media(min-width:1000px){[data-s=ana] .kutucuk svg{width:clamp(64px,11vh,112px);height:clamp(64px,11vh,112px)}}

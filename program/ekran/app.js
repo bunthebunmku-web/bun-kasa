@@ -111,7 +111,7 @@ function form(baslik, alanlar, kaydet, o = {}) {
 const IKON = { musteri: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21c0-4.500 3.500-7 8-7s8 2.500 8 7', yon: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5', kasa: 'M4 18V9M10 18V5M16 18v-7M3 21h18M20 18V7', adisyon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', menu: 'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM9 9h6M9 13h6', stok: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8', muh: 'M5 3h14v18H5zM8 7h8M8 12h2M12 12h2M16 12h.01M8 16h2M12 16h2M16 16h.01', bugun: 'M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18', odeme: 'M3 7h18v11H3zM3 11h18M7 15h3', plan: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h3M13 17h3', rapor: 'M5 20V11M12 20V4M19 20v-6M3 20h18', ekip: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M2.500 20c0-4 3-6 6.500-6s6.500 2 6.500 6M16 4.500a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3.500 2.700 3.500 5.500' };
 const ANA = [['adisyon', 'Adisyon'], ['kasa', 'Gelir gider'], ['muh', 'Muhasebe'], ['stok', 'Stok'], ['musteri', 'Müşteriler'], ['bugun', 'Vardiya'], ['odeme', 'Maaş ödemeleri'], ['plan', 'Haftalık plan'], ['rapor', 'Personel raporu'], ['ekip', 'Ekip'], ['yon', 'Yönetim']];
 function anaEkr() {
-  $('#ust').innerHTML = `<h1>${esc(IS.ad || 'BuN the BuN HMKÜ')}</h1>`;
+  $('#ust').innerHTML = window.LOGO ? `<h1 class="marka"><img src="${window.LOGO}" alt="BuN the BuN"><span>${esc(IS.ad || 'HMKÜ Şubesi')}</span></h1>` : `<h1>${esc(IS.ad || 'BuN the BuN HMKÜ')}</h1>`;
   return `<section><div class="izgara">${(YON_ ? ANA : ANA.filter(x => ['adisyon', 'musteri'].includes(x[0]))).map(([k, ad]) => `<button class="kutucuk" data-g="ac" data-sk="${k}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${IKON[k]}"/></svg><b>${ad}</b></button>`).join('')}</div></section>`;
 }
 
