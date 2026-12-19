@@ -1,13 +1,13 @@
 // Fiş yazdırma ve başka cihazdan gelen siparişin haberi
 const yzc = () => ({ en: 80, alt: '', ...(IS.yazici || {}) });
-const fisBas = (b, ad) => `${window.LOGO ? `<img src="${window.LOGO}" alt="">` : ''}<h1>${esc(ad)}</h1><p class="bg">${esc(baslik(b))}</p><p>${new Date().toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>`;
+const fisBas = (b, ad) => `${window.LOGO ? `<img src="${window.LOGO}" alt=""><p class="sube">HMKÜ Şubesi</p>` : ''}${ad ? `<h1>${esc(ad)}</h1>` : ''}<p class="bg">${esc(baslik(b))}</p><p>${new Date().toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>`;
 const fisMus = b => [b.tel && telYaz(b.tel), b.tes ? 'Gelip alacak' : b.adres, b.not].filter(Boolean).map(x => `<p>${esc(x)}</p>`).join('');
 // Not yoksa da yazılır: mutfak, notun unutulmadığını görür
 const notlar = (b, l) => { const n = [b.not && esc(b.not), ...l.filter(x => x.not).map(x => `${esc(x.ad)}: ${esc(x.not)}`)].filter(Boolean); return `<div class="not"><b>Notlar:</b> ${n.length ? n.join('<br>') : 'Yok'}</div>`; };
 function fisMutfak(b, l = C.adisyon(b).sat.filter(x => !x.hz)) { return l.length ? `${fisBas(b, 'MUTFAK')}<hr>${l.map(x => `<div class="mk"><b>${x.n} × ${esc(x.ad)}</b>${altSatir(x)}</div>`).join('<hr>')}<hr>${notlar(b, l)}<hr><p class="sef">Eline sağlık ŞEF</p>` : ''; }
 function fisHesap(b) {
   const t = C.adisyon(b), r = (a, c, k = '') => `<div class="r ${k}"><span>${a}</span><span>${c}</span></div>`; if (!t.sat.length) return '';
-  return `${fisBas(b, IS.ad || 'BuN the BuN HMKÜ')}${fisMus(b)}<hr>${t.sat.map(l => r(`${l.n} × ${esc(l.ad)}${altSatir(l)}`, l.ik ? 'İkram' : para(l.n * l.f))).join('')}<hr>${t.ind ? r('Ara toplam', para(t.ara)) + r('İndirim', '−' + para(t.ind)) : ''}${r('TOPLAM', para(t.top), 'bg')}${t.od.map(o => r(esc(o.s), para(o.t))).join('')}${t.odenen && t.kalan > 0 ? r('Kalan', para(t.kalan)) : ''}<hr>${yzc().alt ? `<p>${esc(yzc().alt)}</p>` : ''}<p>Bilgi fişidir, mali değeri yoktur.</p>`;
+  return `${fisBas(b, IS.ad || (window.LOGO ? '' : 'BuN the BuN HMKÜ'))}${fisMus(b)}<hr>${t.sat.map(l => r(`${l.n} × ${esc(l.ad)}${altSatir(l)}`, l.ik ? 'İkram' : para(l.n * l.f))).join('')}<hr>${t.ind ? r('Ara toplam', para(t.ara)) + r('İndirim', '−' + para(t.ind)) : ''}${r('TOPLAM', para(t.top), 'bg')}${t.od.map(o => r(esc(o.s), para(o.t))).join('')}${t.odenen && t.kalan > 0 ? r('Kalan', para(t.kalan)) : ''}<hr>${yzc().alt ? `<p>${esc(yzc().alt)}</p>` : ''}<p>Bilgi fişidir, mali değeri yoktur.</p>`;
 }
 async function yazdir(ic) {
   if (!ic) { tost('Yazdırılacak ürün yok'); return false; }
