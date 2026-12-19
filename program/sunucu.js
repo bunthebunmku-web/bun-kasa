@@ -1,0 +1,216 @@
+// BuN Kasa sunucusu. Bu PC'de çalışır, ekranı ağdaki telefonlara da verir. Dış paket kullanmaz.
+'use strict';
+const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), cr = require('crypto'), { spawn } = require('child_process');
+require('./ekran/calc.js'); const C = globalThis.Calc;
+const PORT = +process.env.BUN_PORT || 3535, KLASOR = process.env.BUN_VERI || path.join(process.env.LOCALAPPDATA || os.homedir(), 'BuNKasa'), EKRAN = path.join(__dirname, 'ekran');
+const KOL = ['kisiler', 'ucretler', 'vardiyalar', 'gunler', 'odemeler', 'performans', 'ayar', 'kasa', 'urunler', 'adisyon', 'gunsatis', 'satisay', 'stok', 'stokhar', 'cari', 'fatura', 'musteri'];
+const yol = a => path.join(KLASOR, a), oku = a => { try { return JSON.parse(fs.readFileSync(a, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+const gunu = z => { const d = new Date((z || Date.now()) - 5 * 36e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+// ---------- Kayıt ----------
+// veri.json tam kopya, gunluk.jsonl ondan sonraki her işlem. Elektrik gitse de yazılan işlem kaybolmaz.
+fs.mkdirSync(yol('yedek'), { recursive: true });
+const V = {}; let KUL = [], OTR = {}, LINK = '', gunluk, son = '';
+const derin = (a, b) => { const r = { ...(a || {}) }; for (const k in b) r[k] = b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) ? derin(r[k] && typeof r[k] === 'object' && !Array.isArray(r[k]) ? r[k] : {}, b[k]) : b[k]; return r; };
+const uygula = ([y, v, b]) => { const [k, id] = y.split('/'); if (!v) V[k].delete(id); else if (b) { if (V[k].has(id)) V[k].set(id, derin(V[k].get(id), v)); } else V[k].set(id, v); };
+function guvenliYaz(ad, veri) {
+  const t = yol(ad + '.yeni'), f = fs.openSync(t, 'w'); fs.writeSync(f, veri); fs.fsyncSync(f); fs.closeSync(f);
+  for (let i = 0; ; i++) try { fs.renameSync(t, yol(ad)); return; } catch (e) { if (i > 20) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); }
+}
+const dok = () => Object.fromEntries(KOL.map(k => [k, Object.fromEntries(V[k])])), yukle = d => { for (const k of KOL) V[k] = new Map(Object.entries(d?.[k] || {})); };
+const kulYaz = () => guvenliYaz('kullanici.json', JSON.stringify({ kul: KUL, otr: OTR, link: LINK }));
+const yedekMetni = () => JSON.stringify({ surum: 1, tarih: gunu(), veri: dok(), kul: KUL });
+function kaydet() { guvenliYaz('veri.json', JSON.stringify(dok())); if (gunluk !== undefined) fs.closeSync(gunluk); fs.writeFileSync(yol('gunluk.jsonl'), ''); gunluk = fs.openSync(yol('gunluk.jsonl'), 'a'); son = gunu(); if (KUL.length) { guvenliYaz(path.join('yedek', `yedek-${son}.json`), yedekMetni()); for (const f of fs.readdirSync(yol('yedek')).sort().slice(0, -60)) fs.unlinkSync(yol(path.join('yedek', f))); } }
+function islem(isler) { fs.writeSync(gunluk, isler.map(i => JSON.stringify(i) + '\n').join('')); fs.fsyncSync(gunluk); isler.forEach(uygula); yay(isler); }
+function ac() {
+  const ilk = path.join(__dirname, 'ilk-veri.json'), d = oku(yol('veri.json')); yukle(d || oku(ilk));
+  try { for (const s of fs.readFileSync(yol('gunluk.jsonl'), 'utf8').split('\n')) if (s) try { uygula(JSON.parse(s)); } catch { console.log('Yarım kalan son satır atlandı'); } } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  const k = oku(yol('kullanici.json')); if (k) { KUL = k.kul; OTR = k.otr; LINK = k.link || ''; } kaydet(); if (!d) try { fs.unlinkSync(ilk); } catch { }
+}
+
+// ---------- Kullanıcılar ----------
+const TR = { ş: 's', Ş: 'S', ı: 'i', İ: 'I', ğ: 'g', Ğ: 'G', ü: 'u', Ü: 'U', ö: 'o', Ö: 'O', ç: 'c', Ç: 'C' }, sade = t => String(t ?? '').normalize('NFC').replace(/[şŞıİğĞüÜöÖçÇ]/g, x => TR[x]), kad = t => sade(t).trim().toLowerCase();
+const ozut = (s, tuz) => cr.scryptSync(sade(s), tuz, 32).toString('hex'), sifrele = s => { const tuz = cr.randomBytes(16).toString('hex'); return { tuz, oz: ozut(s, tuz) }; };
+const dogru = (k, s) => cr.timingSafeEqual(Buffer.from(ozut(s, k.tuz), 'hex'), Buffer.from(k.oz, 'hex')), jh = j => cr.createHash('sha256').update(j).digest('hex');
+const garsonAc = () => { const g = new Set(); for (const k of V.kisiler.values()) { if ((k.durum || 'Aktif') !== 'Aktif' || g.has(k.ad)) continue; g.add(k.ad); const p = k.ad.split(' '), ad = KUL.some(u => kad(u.ad) === kad(p[0])) ? k.ad : p[0]; if (!KUL.some(u => kad(u.ad) === kad(ad))) KUL.push({ id: cr.randomBytes(5).toString('hex'), ad, rol: 'garson', yetki: 'pc', ...sifrele('BuN' + p[0].toLocaleLowerCase('tr')) }); } };
+const yerelMi = r => /^(::1|127\.|::ffff:127\.)/.test(r.socket.remoteAddress || '');
+function kim(r) {
+  const j = /(?:^|; )bun=([a-f0-9]{48})/.exec(r.headers.cookie || '')?.[1], h = j && jh(j), o = h && OTR[h], u = o && o.bit > Date.now() && KUL.find(k => k.id === o.kul); if (!u) return null;
+  const yerel = yerelMi(r), yon = u.rol === 'yonetici'; return { u, h, o, yon, yerel, kasa: yon || u.yetki === 'her' || (u.yetki === 'pc' && yerel) };
+}
+const otur = (u, onceki) => { const j = cr.randomBytes(24).toString('hex'); for (const h in OTR) if (OTR[h].bit < Date.now()) delete OTR[h]; OTR[jh(j)] = { kul: u.id, bit: Date.now() + (u.rol === 'yonetici' ? 12 * 36e5 : 30 * 864e5), ...(onceki ? { onceki } : {}) }; kulYaz(); return j; };
+const deneme = new Map(), kilit = k => { const d = deneme.get(k); return d && d.n >= 8 && d.z > Date.now() - 3e5; }, yanlis = k => { const d = deneme.get(k); deneme.set(k, { n: d && d.z > Date.now() - 3e5 ? d.n + 1 : 1, z: Date.now() }); };
+
+// ---------- Kim neyi görür ----------
+const sec = (o, l) => Object.fromEntries(l.filter(k => o[k] !== undefined).map(k => [k, o[k]]));
+const fisBekler = b => b && b.d !== 'iptal' && b.d !== 'zayi' && b.kp > Date.now() - 36e5 && Object.values(b.l || {}).some(l => l && l.gn && !l.bs && !l.hz);
+function gorur(q, k, id, v) {
+  if (!v) return null; if (q.yon) return k === 'gunsatis' && id < C.add(gunu(), -35) ? undefined : v;
+  switch (k) {
+    case 'adisyon': case 'musteri': return v;
+    case 'urunler': { const { recete, ...r } = v; return r; }
+    case 'ayar': return id === 'isletme' ? sec(v, ['masa', 'masalar', 'indirimler', 'elle', 'odeme', 'nedenler', 'kategoriler', 'kdv', 'ad', 'yazici']) : undefined;
+    case 'kisiler': return sec(v, ['ad', 'tur', 'bas', 'ayrilis', 'durum', 'sira']);
+    case 'stok': return sec(v, ['ad', 'birim']);
+    case 'cari': return v.tur === 'tedarikci' ? undefined : sec(v, ['ad', 'tur', 'tel']);
+    // Garson cirosuz görür: sadece fişi basılmamış, yeni kapanan hesaplar
+    case 'gunsatis': { if (id !== gunu()) return undefined; const f = {}; for (const [i, b] of Object.entries(v.f || {})) if (fisBekler(b)) { const { od, ind, ...r } = b; f[i] = r; } return { tarih: id, f }; }
+  }
+}
+const AKIS = new Set();
+const gonder = (a, ad, v) => a.res.write(`event: ${ad}\ndata: ${JSON.stringify(v)}\n\n`);
+function yay(isler) { const y = [...new Set(isler.map(i => i[0]))]; for (const a of AKIS) { const l = y.map(p => { const [k, id] = p.split('/'), v = gorur(a.q, k, id, V[k].get(id)); return v === undefined ? null : [p, v]; }).filter(Boolean); if (l.length) gonder(a, 'd', l); } }
+const tumu = q => KOL.flatMap(k => [...V[k]].map(([id, v]) => [`${k}/${id}`, gorur(q, k, id, v)]).filter(x => x[1]));
+const akisKes = f => { for (const a of AKIS) if (f(a.q)) { a.res.end(); AKIS.delete(a); } };
+
+// ---------- Kim neyi yazar ----------
+class Red extends Error { } const red = m => { throw new Red(m); };
+const temiz = (v, d = 0) => { if (d > 12) red('Derin kayıt'); if (v && typeof v === 'object') for (const k of Object.keys(v)) { if (['__proto__', 'constructor', 'prototype'].includes(k)) red('Geçersiz alan'); temiz(v[k], d + 1); } return v; };
+const alanlar = (v, l) => { for (const k in v) if (!l.includes(k)) red('Yetkin yok: ' + k); };
+const yeniKayit = new Map(), sonBen = (q, y) => { const x = yeniKayit.get(y); return x && x.k === q.u.id && x.z > Date.now() - 6e5; };
+const satirDolu = b => Object.values(b?.l || {}).some(Boolean), SIP = ['tip', 'masa', 'ac', 'tarih', 'l', 'od', 'ip', 'ad', 'tel', 'mus', 'adres', 'kurye', 'sno', 'tes', 'not', 'acan'], bosMu = o => !Object.values(o || {}).some(Boolean);
+function satirlar(yeni, eski) {
+  const r = {}; for (const [id, l] of Object.entries(yeni || {})) {
+    const e = eski?.[id]; if (!l) { if (e && (e.gn || e.hz)) red('Mutfağa giden ürün kasadan silinir'); r[id] = null; continue; }
+    if (l.ik && !e?.ik) red('İkram kasadan yapılır'); if (l.n !== undefined && !(Number.isInteger(l.n) && l.n > 0 && l.n < 1000)) red('Adet hatalı'); if (e && (e.gn || e.hz) && l.n !== undefined && l.n < e.n) red('Mutfağa giden ürün kasadan azaltılır');
+    const x = { ...l }; if (!e || l.f !== undefined || l.i !== undefined) { const u = V.urunler.get(l.i ?? e?.i); if (!u) red('Ürün bulunamadı'); const ek = l.ek ?? e?.ek ?? []; x.f = e && l.f === e.f ? e.f : C.k2(+u.fiyat + ek.length * +(V.urunler.get('u-ilave-kivi')?.fiyat ?? 20)); if (!e) x.ad = u.ad; } r[id] = x;
+  } return r;
+}
+// Dönen liste gerçekten yazılacak işlemler
+function izin(q, y, v, b) {
+  const [k, id, fazla] = String(y).split('/'); if (!KOL.includes(k) || !id || fazla !== undefined || id.length > 160) red('Geçersiz kayıt'); if (v !== null && (typeof v !== 'object' || Array.isArray(v))) red('Geçersiz kayıt'); temiz(v); if (k === 'satisay') return []; // Özet her zaman burada hesaplanır
+  const e = V[k].get(id); if (b && !e) { const h = new Red('Kayıt yok'); h.yok = 1; throw h; }
+  if (k === 'gunsatis') {
+    if (!/^\d{4}-\d\d-\d\d$/.test(id) || !v) red('Geçersiz gün'); let f = v.f || {};
+    if (!q.yon) {
+      if (!q.kasa) red('Hesap kasadan alınır'); if (id !== gunu()) red('Gün kapandı'); const g = {};
+      for (const [i, x] of Object.entries(f)) {
+        const o = e?.f?.[i]; if (!x) { if (o && !sonBen(q, i)) red('Kapanan hesabı yönetici açar'); g[i] = null; continue; }
+        if (o) { alanlar(x, ['l']); for (const l of Object.values(x.l || {})) alanlar(l, ['gn', 'bs']); g[i] = x; } else { if (x.d !== 'zayi' && !V.adisyon.has(i)) red('Açık hesap bulunamadı'); g[i] = { ...x, kapatan: q.u.ad }; yeniKayit.set(i, { k: q.u.id, z: Date.now() }); }
+      } f = g;
+    } else f = Object.fromEntries(Object.entries(f).map(([i, x]) => [i, x && !e?.f?.[i] ? { ...x, kapatan: q.u.ad } : x]));
+    const yeni = e ? ['gunsatis/' + id, { f }, 1] : ['gunsatis/' + id, { tarih: id, f }], tam = derin(e?.f || {}, f), ay = id.slice(0, 7);
+    return [yeni, ['satisay/' + ay, { g: { [id]: C.gunOzet(tam) } }, ...(V.satisay.has(ay) ? [1] : [])]];
+  }
+  if (k === 'adisyon' && v && !b && !e) v = { ...v, acan: v.acan && V.adisyon.has(id) ? v.acan : q.u.ad };
+  if (q.yon) return [[y, v, ...(b ? [1] : [])]];
+  switch (k) {
+    case 'adisyon':
+      if (!v) { if (e && (satirDolu(e) || !bosMu(e.od)) && !(q.kasa && V.gunsatis.get(gunu())?.f?.[id])) red('Dolu hesap silinemez'); return [[y, null]]; }
+      if (!b && e) { if (!q.kasa) red('Hesap zaten açık'); }
+      if (!b && v.tip === 'masa' && [...V.adisyon].some(([i, x]) => i !== id && x.tip === 'masa' && x.masa === v.masa)) red(v.masa + ' başka telefondan açıldı');
+      if (!q.kasa) { alanlar(v, SIP); if (!bosMu(v.od) || !bosMu(v.ip)) red('Ödeme kasadan alınır'); if (v.l) v = { ...v, l: satirlar(v.l, e?.l) }; }
+      return [[y, v, ...(b ? [1] : [])]];
+    case 'musteri': if (!v) red('Müşteriyi yönetici siler'); alanlar(v, ['ad', 'tel', 'a1', 'a2', 'not', 'n', 'top', 's', 'z']); return [[y, v, ...(b ? [1] : [])]];
+    case 'cari': case 'fatura': case 'stokhar':
+      if (!q.kasa) red('Kasadan yapılır'); if (!v) { if (e && !sonBen(q, y)) red('Yönetici siler'); return [[y, null]]; } if (e) red('Yönetici değiştirir');
+      if (k === 'cari') { alanlar(v, ['ad', 'tur', 'tel', 'acilis']); v = { ad: v.ad, tur: 'musteri', tel: v.tel || '', acilis: 0 }; } if (k === 'fatura' && (!id.startsWith('ver-') || v.yon !== 'satis')) red('Yetkin yok');
+      yeniKayit.set(y, { k: q.u.id, z: Date.now() }); return [[y, v]];
+  }
+  red('Yetkin yok');
+}
+
+// ---------- Güncelleme ----------
+// Tek dosya: {tur, surum, notlar, dosyalar:{ad: base64}, veri:[işlem]}. Önce kopyada denenir, açılmazsa hiçbir şey değişmez.
+const SURUM = oku(path.join(__dirname, 'surum.json')) || { surum: '0' }, DOS = /^(sunucu\.js|surum\.json|ekran\/[a-z0-9]+\.(js|html|css|png|ico|woff2))$/;
+function guncBak(g) {
+  if (g?.tur !== 'bun-kasa-guncelleme' || !/^\d{6}\.\d+$/.test(g.surum) || typeof g.dosyalar !== 'object') red('Bu dosya BuN Kasa güncellemesi değil'); temiz(g);
+  for (const [a, v] of Object.entries(g.dosyalar)) if (!DOS.test(a) || typeof v !== 'string') red('Dosya bozuk: ' + a); for (const i of g.veri || []) { const [k, id, f] = String(i[0]).split('/'); if (!KOL.includes(k) || !id || f !== undefined) red('Dosya bozuk'); }
+  const n = x => { const [a, b] = String(x).split('.'); return +a * 1000 + +(b || 0); }; if (n(g.surum) <= n(SURUM.surum)) red(`Bu sürüm (${g.surum}) zaten kurulu ya da daha eski. Kurulu olan: ${SURUM.surum}`); return g;
+}
+const kopyala = (a, b) => fs.cpSync(a, b, { recursive: true, force: true, filter: f => !/ilk-veri\.json$/.test(f) }), yazDos = (k, d) => { for (const [a, v] of Object.entries(d)) fs.writeFileSync(path.join(k, a), Buffer.from(v, 'base64')); };
+async function dene(k, veri) {
+  const port = PORT + 1 + cr.randomInt(400), c = spawn(process.execPath, ['sunucu.js'], { cwd: k, windowsHide: true, stdio: 'ignore', env: { ...process.env, BUN_PORT: String(port), BUN_VERI: veri, BUN_SESSIZ: '1', BUN_DENEME: '1' } }); let bitti = false; c.on('exit', () => bitti = true); c.on('error', () => bitti = true);
+  try { for (let i = 0; i < 60 && !bitti; i++) { await new Promise(o => setTimeout(o, 250)); try { const y = await fetch(`http://127.0.0.1:${port}/saglik`); if (y.ok && (await y.json()).n === KOL.reduce((t, x) => t + V[x].size, 0)) return true; } catch { } } return false; } finally { c.kill(); }
+}
+// Güncelleme linki: yönetici kaydeder, Güncelle denince buradan indirilir
+const linkTemiz = l => { let u; try { u = new URL(String(l || '').trim()); } catch { red('Linki tam yapıştır.'); } if (u.protocol !== 'https:' && !process.env.BUN_TEST) red('Link https ile başlamalı.'); const g = /^\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(u.pathname); return u.hostname === 'github.com' && g ? `https://raw.githubusercontent.com/${g[1]}/${g[2]}/main/guncelleme.json` : u.href; };
+async function linktenAl() {
+  if (!LINK) red('Önce güncelleme linkini kaydet.'); let y; try { y = await fetch(LINK, { signal: AbortSignal.timeout(60000), cache: 'no-store' }); } catch { red('Linke ulaşılamadı. İnternet bağlantısını kontrol et.'); }
+  if (y.status === 404) red('Bu linkte henüz güncelleme yok.'); if (!y.ok) red(`Link açılmadı (${y.status}).`); if (+y.headers.get('content-length') > 6e7) red('Dosya çok büyük'); try { return JSON.parse(await y.text()); } catch { red('Linkteki dosya güncelleme dosyası değil.'); }
+}
+let guncelleniyor = false;
+async function guncelle(g) {
+  if (guncelleniyor) red('Güncelleme sürüyor'); guncelleniyor = true; const t = yol('deneme'), eski = yol('onceki-surum');
+  try {
+    fs.rmSync(t, { recursive: true, force: true }); kopyala(__dirname, path.join(t, 'p')); yazDos(path.join(t, 'p'), g.dosyalar); fs.mkdirSync(path.join(t, 'v')); fs.writeFileSync(path.join(t, 'v', 'veri.json'), JSON.stringify(dok())); fs.writeFileSync(path.join(t, 'v', 'kullanici.json'), JSON.stringify({ kul: KUL, otr: {} }));
+    if (!await dene(path.join(t, 'p'), path.join(t, 'v'))) red('Yeni sürüm bu bilgisayarda açılmadı, eskisi çalışmaya devam ediyor. Bana yaz.');
+    kaydet(); fs.rmSync(eski, { recursive: true, force: true }); kopyala(__dirname, eski);
+    try { yazDos(__dirname, g.dosyalar); } catch (e) { kopyala(eski, __dirname); throw e; }
+    if (g.veri?.length) islem(g.veri); kaydet();
+  } finally { guncelleniyor = false; try { fs.rmSync(t, { recursive: true, force: true }); } catch { } }
+}
+
+// ---------- Ağ ----------
+const TUR = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon' };
+const BAS = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" };
+const yanit = (s, kod, v, ek = {}) => { s.writeHead(kod, { ...BAS, 'Content-Type': 'application/json; charset=utf-8', ...ek }); s.end(JSON.stringify(v)); };
+const dosya = (s, ad, ek) => { const p = path.join(EKRAN, ad); s.writeHead(200, { ...BAS, 'Content-Type': TUR[path.extname(ad)] || 'application/octet-stream', ...ek }); s.end(fs.readFileSync(p)); };
+const ACIK = ['giris.js', 'font.css', 'font1.woff2', 'font2.woff2', 'logo.png', 'simge.ico'], cerez = j => ({ 'Set-Cookie': `bun=${j || ''}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${j ? 2592000 : 0}` });
+const adresler = () => Object.entries(os.networkInterfaces()).filter(([ad]) => !/vethernet|virtual|vmware|vpn|loopback|docker|wsl/i.test(ad)).flatMap(([, l]) => l).filter(a => a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')).map(a => `http://${a.address}:${PORT}`);
+const govde = (r, enc) => new Promise((ok, no) => { let n = 0; const p = []; r.on('data', d => { n += d.length; if (n > (enc || 1e6)) { r.destroy(); no(new Red('Çok büyük')); } else p.push(d); }); r.on('end', () => { try { ok(JSON.parse(Buffer.concat(p).toString('utf8') || '{}')); } catch { no(new Red('Geçersiz istek')); } }); r.on('error', no); });
+const kulGor = u => ({ id: u.id, ad: u.ad, rol: u.rol, yetki: u.yetki });
+async function bak(r, s) {
+  const p = decodeURIComponent(r.url.split('?')[0]).slice(1), kuruldu = KUL.some(u => u.rol === 'yonetici');
+  if (r.method === 'GET') {
+    if (ACIK.includes(p)) return dosya(s, p, /woff2|png|ico/.test(p) ? { 'Cache-Control': 'max-age=86400' } : {});
+    if (p === 'saglik') return process.env.BUN_DENEME ? yanit(s, 200, { n: KOL.reduce((t, x) => t + V[x].size, 0) }) : yanit(s, 200, { surum: SURUM.surum });
+    const q = kim(r);
+    if (!p) {
+      if (!q || !kuruldu) { const h = fs.readFileSync(path.join(EKRAN, 'giris.html'), 'utf8').replace('/*DURUM*/', `window.DURUM=${JSON.stringify(kuruldu ? 'giris' : yerelMi(r) ? 'kur' : 'bekle')}`); s.writeHead(200, { ...BAS, 'Content-Type': TUR['.html'] }); return s.end(h); }
+      const ben = JSON.stringify({ id: q.u.id, ad: q.u.ad, rol: q.u.rol, kasa: q.kasa, yerel: q.yerel, donus: !!q.o.onceki }).replace(/</g, '\\u003c');
+      s.writeHead(200, { ...BAS, 'Content-Type': TUR['.html'] }); return s.end(fs.readFileSync(path.join(EKRAN, 'index.html'), 'utf8').replace('/*BEN*/', () => `window.BEN=${ben}`));
+    }
+    if (!q) return yanit(s, 401, { hata: 'Giriş yap' });
+    if (p === 'ben') return yanit(s, 200, { id: q.u.id, kasa: q.kasa });
+    if (p === 'olay') { s.writeHead(200, { ...BAS, 'Content-Type': 'text/event-stream', Connection: 'keep-alive' }); const a = { q, res: s }; gonder(a, 'hepsi', tumu(q)); AKIS.add(a); r.on('close', () => AKIS.delete(a)); return; }
+    if (p === 'kullanicilar' && q.yon) return yanit(s, 200, { kul: KUL.map(kulGor), adres: adresler(), surum: SURUM.surum, link: LINK });
+    if (p === 'yedek' && q.yon) { s.writeHead(200, { ...BAS, 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="BuN-Kasa-Yedek_${gunu().slice(2).replace(/-/g, '')}.json"` }); return s.end(yedekMetni()); }
+    if (/^[a-z]+\.js$/.test(p) && fs.existsSync(path.join(EKRAN, p))) return dosya(s, p);
+    return yanit(s, 404, { hata: 'Yok' });
+  }
+  if (r.method !== 'POST') return yanit(s, 405, {});
+  if (r.headers.origin && new URL(r.headers.origin).host !== r.headers.host) return yanit(s, 403, { hata: 'Kaynak hatalı' }); if (!/^application\/json/.test(r.headers['content-type'] || '')) return yanit(s, 415, {});
+  if (p === 'kur') {
+    if (kuruldu || !yerelMi(r) || !/^(localhost|127\.0\.0\.1):/.test(r.headers.host)) return yanit(s, 403, { hata: 'Kurulum bu bilgisayardan bir kez yapılır' });
+    const x = await govde(r, 6e7); if (KUL.some(u => u.rol === 'yonetici')) red('Kurulum yapıldı');
+    if (x.yedek) { if (!x.yedek.veri || !Array.isArray(x.yedek.kul) || !x.yedek.kul.some(u => u.rol === 'yonetici' && u.oz)) red('Bu dosya BuN Kasa yedeği değil'); temiz(x.yedek.veri); yukle(x.yedek.veri); KUL = x.yedek.kul; OTR = {}; kulYaz(); kaydet(); return yanit(s, 200, { giris: 1 }); }
+    const ad = String(x.ad || '').trim(); if (!ad) red('Adını yaz'); if (String(x.sifre || '').length < 8) red('Şifre en az 8 karakter olsun');
+    const u = { id: cr.randomBytes(5).toString('hex'), ad, rol: 'yonetici', yetki: 'her', ...sifrele(x.sifre) }; KUL = [u]; garsonAc(); kulYaz(); kaydet(); return yanit(s, 200, { ok: 1 }, cerez(otur(u)));
+  }
+  if (p === 'giris') {
+    const x = await govde(r), a = (r.socket.remoteAddress || '') + '|' + kad(x.ad); if (kilit(a)) return yanit(s, 429, { hata: 'Çok fazla yanlış deneme. 5 dakika sonra tekrar dene.' });
+    const u = KUL.find(k => kad(k.ad) === kad(x.ad)); if (!u || !dogru(u, x.sifre || '')) { yanlis(a); return yanit(s, 401, { hata: 'Kullanıcı adı ya da şifre yanlış.' }); } deneme.delete(a);
+    const e = kim(r); return yanit(s, 200, { ok: 1 }, cerez(otur(u, u.rol === 'yonetici' && e && !e.yon ? /bun=([a-f0-9]{48})/.exec(r.headers.cookie)[1] : '')));
+  }
+  const q = kim(r); if (!q) return yanit(s, 401, { hata: 'Giriş yap' });
+  if (p === 'cikis') { const o = q.o.onceki; delete OTR[q.h]; kulYaz(); akisKes(x => x.h === q.h); return yanit(s, 200, { ok: 1 }, cerez(o && OTR[jh(o)] ? o : '')); }
+  if (p === 'yaz') { const x = await govde(r); const l = izin(q, x.y, x.v ?? null, x.b); if (l.length) islem(l); return yanit(s, 200, { ok: 1 }); }
+  if (p === 'guncelle' && q.yon) {
+    const x = await govde(r, 6e7); if (x.link !== undefined) { LINK = x.link ? linkTemiz(x.link) : ''; kulYaz(); return yanit(s, 200, { link: LINK }); }
+    const ham = x.g || await linktenAl(); if (!x.g && ham?.surum === SURUM.surum) return yanit(s, 200, { guncel: 1, surum: SURUM.surum }); const g = guncBak(ham); if (x.onay && x.surum && x.surum !== g.surum) red('Linkteki sürüm az önce değişti, tekrar Güncelle de.'); if (!x.onay) return yanit(s, 200, { surum: g.surum, notlar: g.notlar || [] });
+    await guncelle(g); console.log('Güncellendi:', g.surum); yanit(s, 200, { ok: 1 }); return setTimeout(() => process.exit(42), 400);
+  }
+  if (p === 'kullanici' && q.yon) {
+    const x = await govde(r); let u = x.id && KUL.find(k => k.id === x.id); if (x.id && !u) red('Kullanıcı bulunamadı');
+    if (x.sil) { if (u.id === q.u.id) red('Kendini silemezsin'); KUL = KUL.filter(k => k !== u); } else {
+      const ad = String(x.ad || '').trim(); if (!ad) red('Kullanıcı adını yaz'); if (KUL.some(k => k !== u && kad(k.ad) === kad(ad))) red('Bu kullanıcı adı var'); const rol = u?.rol || 'garson', en = rol === 'yonetici' ? 8 : 4;
+      if ((!u || x.sifre) && String(x.sifre || '').length < en) red(`Şifre en az ${en} karakter olsun`); if (!u) KUL.push(u = { id: cr.randomBytes(5).toString('hex'), rol, yetki: 'pc' }); u.ad = ad; if (rol !== 'yonetici' && ['siparis', 'pc', 'her'].includes(x.yetki)) u.yetki = x.yetki; if (x.sifre) Object.assign(u, sifrele(x.sifre));
+    }
+    for (const h in OTR) if (OTR[h].kul === u.id && h !== q.h && (x.sil || x.sifre)) delete OTR[h]; kulYaz(); akisKes(a => a.u.id === u.id && a.h !== q.h); return yanit(s, 200, { ok: 1 });
+  }
+  yanit(s, 404, { hata: 'Yok' });
+}
+function pencere() {
+  if (process.platform !== 'win32' || process.env.BUN_SESSIZ || process.env.BUN_ILK === '0') return; const P = process.env, y = [[P['ProgramFiles(x86)'], 'Microsoft\\Edge\\Application\\msedge.exe'], [P.ProgramFiles, 'Microsoft\\Edge\\Application\\msedge.exe'], [P.ProgramFiles, 'Google\\Chrome\\Application\\chrome.exe']].filter(x => x[0]).map(x => path.join(...x)).find(f => fs.existsSync(f));
+  if (!y) return console.log(`Tarayıcıda aç: http://localhost:${PORT}`);
+  // Ayrı profil: fişler pencere sormadan varsayılan yazıcıdan çıkar
+  spawn(y, [`--app=http://localhost:${PORT}`, '--kiosk-printing', '--autoplay-policy=no-user-gesture-required', '--no-first-run', '--no-default-browser-check', '--start-maximized', `--user-data-dir=${yol('pencere')}`], { detached: true, stdio: 'ignore' }).unref();
+}
+const srv = http.createServer((r, s) => bak(r, s).catch(e => { if (!(e instanceof Red)) console.error(new Date().toLocaleString('tr-TR'), e); if (!s.headersSent) yanit(s, e instanceof Red ? 422 : 500, { hata: e instanceof Red ? e.message : 'Beklenmeyen hata', yok: e.yok }); else s.end(); }));
+srv.on('error', e => { if (e.code === 'EADDRINUSE') { pencere(); setTimeout(() => process.exit(), 500); } else { console.error(e); setTimeout(() => process.exit(1), 15000); } });
+srv.listen(PORT, process.env.BUN_DENEME ? '127.0.0.1' : '0.0.0.0', () => {
+  try { ac(); } catch (e) { console.error('KAYITLAR AÇILAMADI, hiçbir şey değiştirilmedi:', e.message, '\nKlasör:', KLASOR); return setTimeout(() => process.exit(1), 60000); }
+  console.log(`BuN Kasa ${SURUM.surum} çalışıyor. Bu pencereyi kapatma.\n\nBu PC   : http://localhost:${PORT}\nTelefon : ${adresler().join('  ') || 'ağ bağlantısı yok'}\nKayıtlar: ${KLASOR}`); pencere();
+  setInterval(() => { for (const a of AKIS) a.res.write(': \n\n'); }, 20000).unref(); setInterval(() => { if (gunu() !== son) kaydet(); }, 6e5).unref();
+});

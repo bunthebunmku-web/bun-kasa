@@ -1,0 +1,35 @@
+// Kullanıcılar, telefon bağlantısı, yedek ve çıkış
+let KL = null;
+const klAl = async () => { KL = await (await YEREL.cek('kullanicilar')).json(); ciz(); }, klYaz = async v => { const r = await YEREL.cek('kullanici', v); if (!r.ok) return (await r.json()).hata; await klAl(); tost(v.sil ? 'Kullanıcı silindi' : 'Kullanıcı kaydedildi'); return true; };
+const YT = { siparis: 'Sadece sipariş girer', pc: 'Sipariş girer, hesabı PC\'den alır', her: 'Hesabı telefondan da alır' };
+function kullaniciEkr() {
+  $('#ust').innerHTML = '<div class="ust"><button data-g="ac" data-sk="yon">‹ Yönetim</button></div><h1>Kullanıcılar</h1><p class="alt">Maaş, ödeme, kasa ve raporları sadece yönetici görür.</p>'; if (!KL) { klAl(); return '<p class="bos">Yükleniyor…</p>'; }
+  const a = KL.adres[0], qr = u => { const q = qrcode(0, 'M'); q.addData(u); q.make(); return q.createSvgTag({ cellSize: 6, margin: 12, scalable: true }); };
+  return `<section><div class="bas"><h2>Giriş bilgileri</h2><button class="s" data-g="kul">+ Kullanıcı</button></div>${KL.kul.map(u => `<button class="satir" data-g="kul" data-id="${esc(u.id)}"><span><b>${esc(u.ad)}</b><br><span class="mute">${u.rol === 'yonetici' ? 'Yönetici, her şeyi görür' : YT[u.yetki]}</span></span><span aria-hidden="true">›</span></button>`).join('')}</section>
+  <section><h2 style="margin-bottom:8px">Telefonla giriş</h2>${a ? `<p>Telefon bu PC ile aynı Wi-Fi'da olmalı. Karekodu okut ya da adresi tarayıcıya yaz.</p><div class="qr">${qr(a)}</div>${KL.adres.map(x => `<p><b>${esc(x)}</b></p>`).join('')}` : '<p class="bos">PC bir ağa bağlı değil.</p>'}</section>
+  <section><h2 style="margin-bottom:8px">Yedek</h2><p class="mute">Her gün bu PC'ye kendiliğinden yedek alınır. PC bozulursa diye arada bir indirip başka yere koy. İçinde maaşlar da var.</p><a class="dug" href="yedek" download>Yedeği indir</a></section>
+  <section><h2 style="margin-bottom:8px">Güncelleme</h2><p class="mute">Kurulu sürüm ${esc(KL.surum)}. Kayıtların silinmez.</p>${KL.link ? '<button class="k" data-g="gunc" style="width:100%;margin-top:12px">Güncelle</button>' : ''}<div class="cip" style="margin-top:12px"><button data-g="glink">${KL.link ? 'Linki değiştir' : 'Güncelleme linkini gir'}</button><label class="dug" style="margin:0">Dosyadan yükle<input type="file" id="gdos" accept=".json,application/json" style="position:absolute;width:1px;height:1px;opacity:0"></label></div></section>`;
+}
+ACT.kul = s => { const u = KL.kul.find(x => x.id === s.id), y = u?.rol === 'yonetici'; form(u ? u.ad : 'Yeni kullanıcı', [{ id: 'ad', l: 'Kullanıcı adı', v: u?.ad }, { id: 'sifre', l: u ? 'Yeni şifre (değişmeyecekse boş bırak)' : 'Şifre' }, ...(y ? [] : [{ id: 'yetki', l: 'Ne yapabilsin?', t: 'cip', o: Object.entries(YT), v: u?.yetki || 'pc' }])], x => klYaz({ id: u?.id, ad: x.ad, sifre: x.sifre, yetki: x.yetki }), { sil: u && !y && (async () => { const r = await klYaz({ id: u.id, sil: 1 }); if (r !== true) tost(r); return r === true; }) }); };
+ACT.cikis = async () => { if (KSIRA.length) return tost('Kayıtlar gönderiliyor, birazdan tekrar dene'); await YEREL.cek('cikis', {}); location.replace('/'); };
+ACT.ygiris = () => { const d = form('Yönetici girişi', [{ id: 'ad', l: 'Kullanıcı adı' }, { id: 'sifre', l: 'Şifre' }], async x => { let r; try { r = await fetch('giris', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(x) }); } catch { return 'Kasa bilgisayarına ulaşılamadı.'; } if (!r.ok) return (await r.json()).hata; location.replace('/'); return true; }, { ad: 'Giriş yap' }); $('#f-sifre').type = 'password'; };
+SEK.kullanici = ['Kullanıcılar', kullaniciEkr];
+// Üst şeritte kim açık
+const kimSerit = document.createElement('div'); kimSerit.id = 'kimde'; kimSerit.innerHTML = `<div class="w"><span><b>${esc(BEN.ad)}</b>${YON_ ? ', yönetici' : ''}</span>${!YON_ && BEN.yerel ? '<button data-g="ygiris">Yönetici girişi</button>' : ''}<button data-g="cikis">${YON_ && BEN.donus ? 'Yöneticiden çık' : 'Çıkış'}</button></div>`; document.body.prepend(kimSerit);
+// Yönetici PC başından kalkarsa ekran 10 dakikada kapanır
+if (YON_) { let z = Date.now(); for (const o of ['pointerdown', 'keydown', 'wheel', 'touchmove']) addEventListener(o, () => z = Date.now(), { passive: true, capture: true }); setInterval(() => { if (Date.now() - z > 6e5 && !KSIRA.length) ACT.cikis(); }, 15000); }
+YEREL.ac();
+
+// Güncelleme: linkten ya da dosyadan. Yenilikler gösterilir, onaylanınca kurulur ve ekran yenilenir
+async function guncelleForm(g) {
+  const r = await YEREL.cek('guncelle', { g }), j = await r.json(); if (!r.ok) return tost(j.hata); if (j.guncel) return tost(`En güncel sürüm kurulu (${j.surum})`);
+  form('Güncelleme ' + j.surum, [], async () => {
+    let y; try { y = await fetch('guncelle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ g, onay: 1, surum: j.surum }) }); } catch { return 'Kasa bilgisayarına ulaşılamadı.'; } if (!y.ok) return (await y.json()).hata;
+    for (let i = 0; i < 40; i++) { await new Promise(o => setTimeout(o, 700)); try { if ((await (await fetch('saglik')).json()).surum === j.surum) { location.reload(); return true; } } catch { } } return 'Güncellendi ama program açılmadı. Kasa bilgisayarında BuN Kasa\'yı yeniden aç.';
+  }, { ad: 'Güncelle', ust: `<div class="kutu"><b>Yenilikler</b>${j.notlar.map(n => `<p>${esc(n)}</p>`).join('')}</div><p class="mute">Yarım dakika sürer. Sakin bir anda yap, o sırada sipariş girilmesin.</p>` });
+}
+ACT.gunc = () => { tost('Güncelleme aranıyor…'); guncelleForm().catch(() => tost('Kasa bilgisayarına ulaşılamadı')); };
+ACT.glink = () => form('Güncelleme linki', [{ id: 'l', l: 'Link', v: KL.link, ph: 'https://github.com/…' }], async x => { const r = await YEREL.cek('guncelle', { link: x.l.trim() }); if (!r.ok) return (await r.json()).hata; await klAl(); tost('Link kaydedildi'); return true; }, { ust: '<p class="kutu">Bu linkten inen program bu PC\'de çalışır. Sadece kendi linkini yaz.</p>' });
+document.body.addEventListener('change', async e => {
+  if (e.target.id !== 'gdos' || !e.target.files[0]) return; let g; try { g = JSON.parse(await e.target.files[0].text()); } catch { return tost('Bu dosya güncelleme dosyası değil'); } finally { e.target.value = ''; } guncelleForm(g);
+});
