@@ -205,7 +205,7 @@ function pencere() {
   if (process.platform !== 'win32' || process.env.BUN_SESSIZ || process.env.BUN_ILK === '0') return; const P = process.env, y = [[P['ProgramFiles(x86)'], 'Microsoft\\Edge\\Application\\msedge.exe'], [P.ProgramFiles, 'Microsoft\\Edge\\Application\\msedge.exe'], [P.ProgramFiles, 'Google\\Chrome\\Application\\chrome.exe']].filter(x => x[0]).map(x => path.join(...x)).find(f => fs.existsSync(f));
   if (!y) return console.log(`Tarayıcıda aç: http://localhost:${PORT}`);
   // Ayrı profil: fişler pencere sormadan varsayılan yazıcıdan çıkar
-  spawn(y, [`--app=http://localhost:${PORT}`, '--kiosk-printing', '--autoplay-policy=no-user-gesture-required', '--no-first-run', '--no-default-browser-check', '--start-maximized', `--user-data-dir=${yol('pencere')}`], { detached: true, stdio: 'ignore' }).unref();
+  spawn(y, [`--app=http://localhost:${PORT}`, '--kiosk-printing', '--autoplay-policy=no-user-gesture-required', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--start-maximized', `--user-data-dir=${yol('pencere')}`], { detached: true, stdio: 'ignore' }).unref();
 }
 const srv = http.createServer((r, s) => bak(r, s).catch(e => { if (!(e instanceof Red)) console.error(new Date().toLocaleString('tr-TR'), e); if (!s.headersSent) yanit(s, e instanceof Red ? 422 : 500, { hata: e instanceof Red ? e.message : 'Beklenmeyen hata', yok: e.yok }); else s.end(); }));
 srv.on('error', e => { if (e.code === 'EADDRINUSE') { pencere(); setTimeout(() => process.exit(), 500); } else { console.error(e); setTimeout(() => process.exit(1), 15000); } });

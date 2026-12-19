@@ -72,7 +72,7 @@ function tost(m, geri) { const t = $('#tost'); t.innerHTML = '<span></span>' + (
 // Form penceresi
 function form(baslik, alanlar, kaydet, o = {}) {
   const d = $('#dlg'), val = {}; for (const a of alanlar) val[a.id] = a.v ?? '';
-  const cokDug = a => [...a.o, ['-', a.yok || 'Sos yok']].map(([k, l]) => { const n = (val[a.id] || []).filter(x => x === k).length; return `<button type="button" data-k="${a.id}" data-v="${esc(k)}" aria-pressed="${n > 0}">${esc(l)}${n > 1 ? ' ×' + n : ''}</button>`; }).join('');
+  const cokDug = a => [...a.o, ...(a.secimsiz ? [] : [['-', a.yok || 'Sos yok']])].map(([k, l]) => { const n = (val[a.id] || []).filter(x => x === k).length; return `<button type="button" data-k="${a.id}" data-v="${esc(k)}" aria-pressed="${n > 0}">${esc(l)}${n > 1 ? ' ×' + n : ''}</button>`; }).join('');
   const ciz = a => {
     if (a.t === 'bas') return `<h3 class="fbas" data-al="${a.id}">${esc(a.l)}</h3>`;
     if (a.t === 'yer') return `<div data-al="${a.id}" data-yer="${a.id}"></div>`;
