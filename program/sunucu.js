@@ -25,7 +25,7 @@ function islem(isler) { fs.writeSync(gunluk, isler.map(i => JSON.stringify(i) + 
 function ac() {
   const ilk = path.join(__dirname, 'ilk-veri.json'), d = oku(yol('veri.json')); yukle(d || oku(ilk));
   try { for (const s of fs.readFileSync(yol('gunluk.jsonl'), 'utf8').split('\n')) if (s) try { uygula(JSON.parse(s)); } catch { console.log('Yarım kalan son satır atlandı'); } } catch (e) { if (e.code !== 'ENOENT') throw e; }
-  const k = oku(yol('kullanici.json')); if (k) { KUL = k.kul; OTR = k.otr; LINK = k.link || ''; VS = k.vs || '0'; } kaydet(); if (!d) try { fs.unlinkSync(ilk); } catch { } degisim();
+  const k = oku(yol('kullanici.json')); if (k) { KUL = k.kul; OTR = k.otr; LINK = k.link || ''; VS = k.vs || '0'; } try { XA = oku(yol('excel.json')) || {}; } catch { XA = {}; } kaydet(); if (!d) try { fs.unlinkSync(ilk); } catch { } degisim();
 }
 // Programla gelen kayıt değişiklikleri, her biri bir kez
 function degisim() {
@@ -182,6 +182,28 @@ async function fisYaz({ sat, h, v }) {
   const d = yol(`fis-${cr.randomBytes(4).toString('hex')}.bin`); fs.writeFileSync(d, Buffer.concat(p)); try { await ps({ yazici: ad, dosya: d }); return true; } catch (e) { console.error('Fiş çıkmadı:', e.message); YZL = null; red(`Fiş çıkmadı. ${ad} açık ve bağlı mı, kontrol et.`); } finally { try { fs.unlinkSync(d); } catch { } }
 }
 
+// ---------- Excel ----------
+// BuN Takip.xlsx günde bir kez baştan yazılır; maaş içinde yoktur. Ayarı ve parolayı excel.json tutar, yedeğe girmez.
+const XL = require('./ekran/excel.js'), ADX = 'BuN Takip.xlsx'; let XA = {}, xlHata = '';
+const xlKaydet = () => guvenliYaz('excel.json', JSON.stringify(XA)), gunBas = () => new Date(gunu() + 'T05:00:00').getTime();
+const masaustu = () => { const P = process.env, l = [P.OneDrive, P.USERPROFILE || os.homedir()].filter(Boolean).flatMap(k => ['Desktop', 'Masaüstü'].map(a => path.join(k, a))); return path.join(l.find(k => fs.existsSync(k)) || os.homedir(), 'BuN Takip'); };
+const onedrive = () => process.env.OneDrive && fs.existsSync(process.env.OneDrive) ? path.join(process.env.OneDrive, 'BuN Takip') : '';
+function xlYaz() {
+  const h = path.join(XA.klasor, ADX), t = path.join(XA.klasor, '~BuN Takip.yeni');
+  try { fs.mkdirSync(XA.klasor, { recursive: true }); fs.writeFileSync(t, XL.takip(V, gunu(), XA.parola)); fs.renameSync(t, h); XA.z = Date.now(); xlHata = ''; xlKaydet(); return true; }
+  catch (e) { try { fs.unlinkSync(t); } catch { } xlHata = ['EBUSY', 'EPERM', 'EACCES'].includes(e.code) ? 'Dosya Excel\'de açık görünüyor. Kapatınca kendiliğinden yazılacak.' : 'Klasöre yazılamadı. Klasörü kontrol et.'; console.error('Excel yazılamadı:', e.message); return false; }
+}
+// Seçilen saatte bir kez; PC o saatte kapalıysa ya da sonradan satış girildiyse ertesi açılışta biten günle yeniden
+function xlBak() {
+  if (!XA.parola || XA.kapali || process.env.BUN_DENEME || guncelleniyor) return; const bas = gunBas(), [s, d] = XA.saat.split(':').map(Number), vakit = bas + ((s * 60 + d - 300 + 1440) % 1440) * 6e4;
+  if ((Date.now() >= vakit && (XA.z || 0) < vakit) || (XA.z || 0) < bas) xlYaz();
+}
+const xlGor = () => ({ var: !!XA.parola, klasor: XA.klasor || masaustu(), od: onedrive(), saat: XA.saat || '23:30', kapali: !!XA.kapali, z: XA.z || 0, hata: xlHata, ad: ADX });
+function xlAyar(x) {
+  const y = { ...XA }, k = String(x.klasor || '').trim(); if (!path.isAbsolute(k) || /^[\\/]{2}/.test(k)) red('Klasörü tam yaz, örnek: C:\\BuN Takip'); if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(x.saat || '')) red('Saati seç'); if (x.parola) { if (String(x.parola).length < 6) red('Parola en az 6 karakter olsun'); if (String(x.parola).length > 200) red('Parola çok uzun'); y.parola = String(x.parola); } if (!y.parola) red('Excel parolası yaz');
+  try { fs.mkdirSync(k, { recursive: true }); const t = path.join(k, '~deneme'); fs.writeFileSync(t, ''); fs.unlinkSync(t); } catch { red('Bu klasöre yazılamıyor. Başka klasör yaz.'); } XA = { ...y, klasor: k, saat: x.saat, kapali: !!x.kapali }; xlKaydet();
+}
+
 // ---------- Ağ ----------
 const TUR = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon' };
 const BAS = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" };
@@ -207,6 +229,8 @@ async function bak(r, s) {
     if (p === 'olay') { s.writeHead(200, { ...BAS, 'Content-Type': 'text/event-stream', Connection: 'keep-alive' }); const a = { q, res: s }; gonder(a, 'hepsi', tumu(q)); AKIS.add(a); r.on('close', () => AKIS.delete(a)); return; }
     if (p === 'yazicilar' && q.yon) return yanit(s, 200, { l: (await yaziciListe()).filter(y => !SANAL.test(y.ad)).map(y => ({ ad: y.ad })) });
     if (p === 'kullanicilar' && q.yon) return yanit(s, 200, { kul: KUL.map(kulGor), adres: adresler(), surum: SURUM.surum, link: LINK });
+    if (p === 'excelayar' && q.yon) return yanit(s, 200, xlGor());
+    if ((p === 'takip.xlsx' || p === 'maas.xlsx') && q.yon) { if (!XA.parola) return yanit(s, 422, { hata: 'Önce Excel parolası belirle.' }); const m = p === 'maas.xlsx', b = XL[m ? 'maas' : 'takip'](V, gunu(), XA.parola); s.writeHead(200, { ...BAS, 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Length': b.length, 'Content-Disposition': `attachment; filename="BuN ${m ? 'Maas' : 'Takip'}_${gunu().slice(2).replace(/-/g, '')}.xlsx"` }); return s.end(b); }
     if (p === 'yedek' && q.yon) { s.writeHead(200, { ...BAS, 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="BuN-Kasa-Yedek_${gunu().slice(2).replace(/-/g, '')}.json"` }); return s.end(yedekMetni()); }
     if (/^[a-z]+\.js$/.test(p) && fs.existsSync(path.join(EKRAN, p))) return dosya(s, p);
     return yanit(s, 404, { hata: 'Yok' });
@@ -234,6 +258,7 @@ async function bak(r, s) {
     const ham = x.g || await linktenAl(); if (!x.g && ham?.surum === SURUM.surum) return yanit(s, 200, { guncel: 1, surum: SURUM.surum }); const g = guncBak(ham); if (x.onay && x.surum && x.surum !== g.surum) red('Linkteki sürüm az önce değişti, tekrar Güncelle de.'); if (!x.onay) return yanit(s, 200, { surum: g.surum, notlar: g.notlar || [] });
     await guncelle(g); console.log('Güncellendi:', g.surum); yanit(s, 200, { ok: 1 }); return setTimeout(() => process.exit(42), 400);
   }
+  if (p === 'excelayar' && q.yon) { const x = await govde(r); if (x.yaz) { if (!XA.parola) red('Önce Excel parolası belirle.'); if (!xlYaz()) red(xlHata); } else { xlAyar(x); if (!XA.kapali) xlYaz(); } return yanit(s, 200, xlGor()); }
   if (p === 'kullanici' && q.yon) {
     const x = await govde(r); let u = x.id && KUL.find(k => k.id === x.id); if (x.id && !u) red('Kullanıcı bulunamadı');
     if (x.sil) { if (u.id === q.u.id) red('Kendini silemezsin'); KUL = KUL.filter(k => k !== u); } else {
@@ -255,5 +280,5 @@ srv.on('error', e => { if (e.code === 'EADDRINUSE') { pencere(); setTimeout(() =
 srv.listen(PORT, process.env.BUN_DENEME ? '127.0.0.1' : '0.0.0.0', () => {
   try { ac(); } catch (e) { console.error('KAYITLAR AÇILAMADI, hiçbir şey değiştirilmedi:', e.message, '\nKlasör:', KLASOR); return setTimeout(() => process.exit(1), 60000); }
   console.log(`BuN Kasa ${SURUM.surum} çalışıyor. Bu pencereyi kapatma.\n\nBu PC   : http://localhost:${PORT}\nTelefon : ${adresler().join('  ') || 'ağ bağlantısı yok'}\nKayıtlar: ${KLASOR}`); pencere();
-  setInterval(() => { for (const a of AKIS) a.res.write(': \n\n'); }, 20000).unref(); setInterval(() => { if (gunu() !== son) kaydet(); }, 6e5).unref();
+  setInterval(() => { for (const a of AKIS) a.res.write(': \n\n'); }, 20000).unref(); setInterval(() => { if (gunu() !== son) kaydet(); }, 6e5).unref(); setTimeout(xlBak, 8000).unref(); setInterval(xlBak, 6e4).unref();
 });
