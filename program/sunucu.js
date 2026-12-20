@@ -73,7 +73,7 @@ class Red extends Error { } const red = m => { throw new Red(m); };
 const temiz = (v, d = 0) => { if (d > 12) red('Derin kayıt'); if (v && typeof v === 'object') for (const k of Object.keys(v)) { if (['__proto__', 'constructor', 'prototype'].includes(k)) red('Geçersiz alan'); temiz(v[k], d + 1); } return v; };
 const alanlar = (v, l) => { for (const k in v) if (!l.includes(k)) red('Yetkin yok: ' + k); };
 const yeniKayit = new Map(), sonBen = (q, y) => { const x = yeniKayit.get(y); return x && x.k === q.u.id && x.z > Date.now() - 6e5; };
-const satirDolu = b => Object.values(b?.l || {}).some(Boolean), SIP = ['tip', 'masa', 'ac', 'tarih', 'l', 'od', 'ip', 'ad', 'tel', 'mus', 'adres', 'kurye', 'sno', 'tes', 'not', 'acan'], bosMu = o => !Object.values(o || {}).some(Boolean);
+const satirDolu = b => Object.values(b?.l || {}).some(Boolean), SIP = ['tip', 'masa', 'ac', 'tarih', 'l', 'od', 'ip', 'ad', 'tel', 'mus', 'adres', 'kurye', 'sno', 'tes', 'not', 'acan', 'pers'], bosMu = o => !Object.values(o || {}).some(Boolean);
 function satirlar(yeni, eski) {
   const r = {}; for (const [id, l] of Object.entries(yeni || {})) {
     const e = eski?.[id]; if (!l) { if (e && (e.gn || e.hz)) red('Mutfağa giden ürün kasadan silinir'); r[id] = null; continue; }
