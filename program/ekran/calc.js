@@ -88,8 +88,9 @@
         const ayrildi = kisiSon(k) < f, birikim = Math.max(0, diff(son, e) + 1) * m / 30;
         let hak = diff(f, b) + 1 <= gun ? m : Math.floor(gun / 7) * m / 4;
         if (ayrildi) hak = Math.min(hak, birikim);
-        const sayilan = (k.sonGun || '') >= f ? hak : 0;
-        const sonraki = sayilan >= hak - .005 ? 0 : sum(tzOde, o => o.ad === k.ad && arada(o.ay, b, f) && ['Maaş', 'Avans'].includes(o.tip) ? o.tutar : 0);
+        // Maaşın ödendiği son güne kadar olan kısım ödenmiş sayılır (gün başına maaş ÷ 30); sonrası için o günden sonraki maaş ve avanslar düşülür
+        const sg = k.sonGun || '', sayilan = !sg || sg < e ? 0 : sg >= f ? hak : Math.min(hak, (diff(sg, e) + 1) * m / 30);
+        const sonraki = sum(tzOde, o => o.ad === k.ad && arada(o.ay, b, f) && ((o.tip === 'Maaş' && (!sg || o.tarih > add(sg, 1))) || (o.tip === 'Avans' && (!sg || o.tarih > sg))) ? o.tutar : 0);
         const kalan = hak - sayilan - sonraki, vade = addMonth(b, 1);
         aylar.push({ ay: b, gun, hak, sayilan, sonraki, kalan, vade, gecikme: kalan > .005 && bugun > vade ? diff(bugun, vade) : 0, bugune: bugun >= f ? hak : Math.min(hak, birikim), durum: !gun ? '-' : kalan <= .005 ? 'Ödendi' : bugun > vade ? 'Gecikmede' : 'Vadesi gelmedi' });
       }
