@@ -1,6 +1,6 @@
 // BuN Kasa sunucusu. Bu PC'de çalışır, ekranı ağdaki telefonlara da verir. Dış paket kullanmaz.
 'use strict';
-const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), cr = require('crypto'), { spawn } = require('child_process');
+const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), cr = require('crypto'), { spawn } = require('child_process'), zlib = require('zlib');
 require('./ekran/calc.js'); const C = globalThis.Calc;
 const PORT = +process.env.BUN_PORT || 3535, KLASOR = process.env.BUN_VERI || path.join(process.env.LOCALAPPDATA || os.homedir(), 'BuNKasa'), EKRAN = path.join(__dirname, 'ekran');
 const KOL = ['kisiler', 'ucretler', 'vardiyalar', 'gunler', 'odemeler', 'performans', 'ayar', 'kasa', 'urunler', 'adisyon', 'gunsatis', 'satisay', 'stok', 'stokhar', 'cari', 'fatura', 'musteri'];
@@ -20,7 +20,22 @@ function guvenliYaz(ad, veri) {
 const dok = () => Object.fromEntries(KOL.map(k => [k, Object.fromEntries(V[k])])), yukle = d => { for (const k of KOL) V[k] = new Map(Object.entries(d?.[k] || {})); };
 const kulYaz = () => guvenliYaz('kullanici.json', JSON.stringify({ kul: KUL, otr: OTR, link: LINK, vs: VS }));
 const yedekMetni = () => JSON.stringify({ surum: 1, tarih: gunu(), veri: dok(), kul: KUL, vs: VS });
-function kaydet() { guvenliYaz('veri.json', JSON.stringify(dok())); if (gunluk !== undefined) fs.closeSync(gunluk); fs.writeFileSync(yol('gunluk.jsonl'), ''); gunluk = fs.openSync(yol('gunluk.jsonl'), 'a'); son = gunu(); if (KUL.length) { guvenliYaz(path.join('yedek', `yedek-${son}.json`), yedekMetni()); for (const f of fs.readdirSync(yol('yedek')).sort().slice(0, -60)) fs.unlinkSync(yol(path.join('yedek', f))); } }
+// 1 yıldan eski günlerin adisyonları arsiv/ klasörüne yıl yıl, sıkıştırılmış gider; özetleri (satisay) programda kalır
+const ARSIV_GUN = 365, arsivSinir = () => C.add(gunu(), -ARSIV_GUN);
+function arsivle() {
+  const eski = [...V.gunsatis.keys()].filter(t => t < arsivSinir()); if (!eski.length) return; fs.mkdirSync(yol('arsiv'), { recursive: true });
+  for (const yil of new Set(eski.map(t => t.slice(0, 4)))) {
+    const ad = path.join('arsiv', `adisyonlar-${yil}.json.gz`); let a = {}; try { a = JSON.parse(zlib.gunzipSync(fs.readFileSync(yol(ad)))); } catch (e) { if (e.code !== 'ENOENT') { console.error('Arşiv okunamadı, bu yıl atlandı:', ad); continue; } }
+    for (const t of eski) if (t.startsWith(yil)) a[t] = V.gunsatis.get(t); guvenliYaz(ad, zlib.gzipSync(JSON.stringify(a)));
+    for (const t of eski) if (t.startsWith(yil)) V.gunsatis.delete(t);
+  }
+}
+// Yedekler sıkıştırılır: son 30 gün her gün, öncesi için 12 ay boyunca ayda bir
+function yedekTemizle() {
+  const l = fs.readdirSync(yol('yedek')).map(f => [f, /^yedek-(\d{4}-\d\d-\d\d)\.json(\.gz)?$/.exec(f)?.[1]]).filter(x => x[1]).sort((a, b) => a[1] < b[1] ? -1 : 1), ay = new Set();
+  for (const [f, t] of l) { const ilk = !ay.has(t.slice(0, 7)); ay.add(t.slice(0, 7)); if (t >= C.add(gunu(), -30) || (ilk && t >= C.add(gunu(), -365))) continue; try { fs.unlinkSync(yol(path.join('yedek', f))); } catch { } }
+}
+function kaydet() { try { arsivle(); } catch (e) { console.error('Arşivleme yapılamadı:', e.message); } guvenliYaz('veri.json', JSON.stringify(dok())); if (gunluk !== undefined) fs.closeSync(gunluk); fs.writeFileSync(yol('gunluk.jsonl'), ''); gunluk = fs.openSync(yol('gunluk.jsonl'), 'a'); son = gunu(); if (KUL.length) { guvenliYaz(path.join('yedek', `yedek-${son}.json.gz`), zlib.gzipSync(yedekMetni())); try { fs.unlinkSync(yol(path.join('yedek', `yedek-${son}.json`))); } catch { } yedekTemizle(); } }
 function islem(isler) { fs.writeSync(gunluk, isler.map(i => JSON.stringify(i) + '\n').join('')); fs.fsyncSync(gunluk); isler.forEach(uygula); yay(isler); }
 function ac() {
   const ilk = path.join(__dirname, 'ilk-veri.json'), d = oku(yol('veri.json')); yukle(d || oku(ilk));
@@ -86,7 +101,7 @@ function izin(q, y, v, b) {
   const [k, id, fazla] = String(y).split('/'); if (!KOL.includes(k) || !id || fazla !== undefined || id.length > 160) red('Geçersiz kayıt'); if (v !== null && (typeof v !== 'object' || Array.isArray(v))) red('Geçersiz kayıt'); temiz(v); if (k === 'satisay') return []; // Özet her zaman burada hesaplanır
   const e = V[k].get(id); if (b && !e) { const h = new Red('Kayıt yok'); h.yok = 1; throw h; }
   if (k === 'gunsatis') {
-    if (!/^\d{4}-\d\d-\d\d$/.test(id) || !v) red('Geçersiz gün'); let f = v.f || {};
+    if (!/^\d{4}-\d\d-\d\d$/.test(id) || !v) red('Geçersiz gün'); if (id < arsivSinir()) red('Bu gün arşivde, değiştirilemez'); let f = v.f || {};
     if (!q.yon) {
       if (!q.kasa) red('Hesap kasadan alınır'); if (id !== gunu()) red('Gün kapandı'); const g = {};
       for (const [i, x] of Object.entries(f)) {
