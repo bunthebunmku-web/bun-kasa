@@ -168,9 +168,9 @@
   const grup = s => /^nakit$/i.test(s) ? 'Nakit' : /veresiye/i.test(s) ? 'Veresiye' : /havale|eft|iban/i.test(s) ? 'IBAN' : /kart|pos/i.test(s) ? 'Kart/POS' : 'Online';
   function kasaGun({ g, hep, kapanis, gun }) {
     const gr = { Nakit: 0, 'Kart/POS': 0, IBAN: 0, Online: 0, Veresiye: 0 }, det = {}; for (const [s, n] of g?.o || []) { const k = grup(s); gr[k] = k2(gr[k] + n); (det[k] ??= []).push([s, n]); }
-    const once = kapanis.filter(k => k.gun < gun).sort((a, b) => a.gun < b.gun ? 1 : -1)[0] || null, acilis = +once?.birakilan || 0, bu = hep.filter(k => k.tarih === gun && /^nakit$/i.test(k.sekil || ''));
+    const once = kapanis.filter(k => k.gun < gun).sort((a, b) => a.gun < b.gun ? 1 : -1)[0] || null, acilis = +once?.birakilan || 0, gunun = hep.filter(k => k.tarih === gun), bu = gunun.filter(k => /^nakit$/i.test(k.sekil || '')), dig = gunun.filter(k => k.yon === 'gider' && !/^nakit$/i.test(k.sekil || ''));
     const tahsilat = sum(bu, k => k.yon === 'gelir' && k.cari ? k.tutar : 0), gider = sum(bu, k => k.yon === 'gider' ? k.tutar : 0), beklenen = k2(acilis + gr.Nakit + tahsilat - gider), kap = kapanis.find(k => k.gun === gun) || null;
-    return { gr, det, once, acilis, tahsilat: k2(tahsilat), gider: k2(gider), giderler: bu.filter(k => k.yon === 'gider'), beklenen, kap, fark: kap ? k2(+kap.sayilan - beklenen) : 0, alinan: kap ? k2(+kap.sayilan - +kap.birakilan) : 0 };
+    return { gr, det, once, acilis, tahsilat: k2(tahsilat), gider: k2(gider), giderler: bu.filter(k => k.yon === 'gider'), digerGider: k2(sum(dig, k => k.tutar)), digerler: dig, satis: k2(sum(Object.values(gr), n => n)), beklenen, kap, fark: kap ? k2(+kap.sayilan - beklenen) : 0, alinan: kap ? k2(+kap.sayilan - +kap.birakilan) : 0 };
   }
   // ----- Stok ve ürün maliyeti -----
   function stokMotor({ stoklar, stokhar, faturalar, urunler, satisay }) {
