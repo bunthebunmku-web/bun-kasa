@@ -45,7 +45,7 @@ function kilitle(x, parola) {
 }
 
 // ---------- Veri ----------
-const L = (V, k) => [...V[k]].map(([id, v]) => ({ ...v, id })), tr = (a, b) => a.localeCompare(b, 'tr'), es = (a, b) => a < b ? 1 : a > b ? -1 : 0, gunAd = t => GUN[C.dow(t)];
+const L = (V, k) => [...(V[k] || [])].map(([id, v]) => ({ ...v, id })), tr = (a, b) => a.localeCompare(b, 'tr'), es = (a, b) => a < b ? 1 : a > b ? -1 : 0, gunAd = t => GUN[C.dow(t)];
 const motor = (V, bugun) => { const ayar = { aylikSaat: 225, mesaiKatsayi: 1.5, ilkAy: C.monthStart(bugun), kayitBas: bugun, tanimlar: [], ...(V.ayar.get('genel') || {}) }; return { ayar, m: C.motor({ kisiler: L(V, 'kisiler').sort((a, b) => (a.sira || 0) - (b.sira || 0)), ucretler: L(V, 'ucretler'), vardiyalar: L(V, 'vardiyalar'), gunler: L(V, 'gunler'), odemeler: L(V, 'odemeler'), ayar }, bugun) }; };
 function takipVeri(V, bugun) {
   // Satır satır sayfalara son 12 ay yazılır; Günlük ve Aylar sayfası bütün geçmişi tutar
