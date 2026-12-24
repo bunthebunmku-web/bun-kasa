@@ -15,7 +15,7 @@ const rnd = () => Math.random().toString(36).slice(2, 8);
 const sayi = s => { const n = parseFloat(String(s ?? '').trim().replace(/[₺\s]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isFinite(n) ? n : 0; };
 const yy = t => t.slice(2).replace(/-/g, '');
 
-const KOL = ['kisiler', 'ucretler', 'vardiyalar', 'gunler', 'odemeler', 'performans', 'ayar', 'kasa', 'urunler', 'adisyon', 'gunsatis', 'satisay', 'stok', 'stokhar', 'cari', 'fatura', 'musteri'];
+const KOL = ['kisiler', 'ucretler', 'vardiyalar', 'gunler', 'odemeler', 'performans', 'ayar', 'kasa', 'urunler', 'adisyon', 'gunsatis', 'satisay', 'stok', 'stokhar', 'cari', 'fatura', 'musteri', 'kasagun'];
 const SV = Object.fromEntries(KOL.map(k => [k, new Map()])), V = Object.fromEntries(KOL.map(k => [k, new Map()])), hazir = new Set();
 let IS = {}, db = null, indir = null, hata = '', M, AYAR, PLAN, S = { sek: 'ana', gun: isGunu(), ay: C.monthStart(bugun()), hafta: isGunu(), tum: false, kp: 'gun', kg: isGunu() };
 
@@ -24,7 +24,7 @@ function kur() {
   AYAR = { aylikSaat: 225, mesaiKatsayi: 1.5, ilkAy: C.monthStart(bugun()), kayitBas: bugun(), tanimlar: [], perf: PERF, gelirKat: GELIR, giderKat: GIDER, ...g };
   PLAN = V.ayar.get('plan')?.bloklar || [];
   M = C.motor({ kisiler: L('kisiler').sort((a, b) => (a.sira || 0) - (b.sira || 0)), ucretler: L('ucretler'), vardiyalar: L('vardiyalar'), gunler: L('gunler'), odemeler: L('odemeler'), ayar: AYAR }, bugun());
-  M.v = L('vardiyalar'); M.o = L('odemeler').sort((a, b) => a.tarih < b.tarih ? 1 : -1); M.p = L('performans'); M.u = L('ucretler'); M.kas = L('kasa'); M.k = C.kasa(M.kas, M.o);
+  M.v = L('vardiyalar'); M.o = L('odemeler').sort((a, b) => a.tarih < b.tarih ? 1 : -1); M.p = L('performans'); M.u = L('ucretler'); M.kas = L('kasa'); M.k = C.kasa(M.kas, M.o); M.kg = L('kasagun');
   IS = { masa: 10, kdv: 10, kategoriler: [], sabit: [], hesap: null, ...(V.ayar.get('isletme') || {}) };
   M.ur = L('urunler').sort((a, b) => (a.sira || 0) - (b.sira || 0)); M.ac = L('adisyon').sort((a, b) => a.ac - b.ac); M.sy = L('satisay'); M.gs = V.gunsatis; M.sh = L('stokhar'); M.f = L('fatura').sort((a, b) => a.tarih < b.tarih ? 1 : -1);
   M.st = C.stokMotor({ stoklar: L('stok').sort((a, b) => a.ad.localeCompare(b.ad, 'tr')), stokhar: M.sh, faturalar: M.f, urunler: M.ur, satisay: M.sy });

@@ -163,6 +163,15 @@
     for (const ay of satisay) for (const [t, g] of dolu(ay.g)) if (t >= a && t <= b) { r.gun.push([t, g]); for (const k of ['c', 'n', 'ik', 'ind', 'ip', 'pv', 'pn', 'zv']) r[k] += g[k] || 0; for (const k in m) for (const [id, v] of g[k] || []) m[k][id] = (m[k][id] || 0) + v; }
     r.gun.sort((x, y) => x[0] < y[0] ? -1 : 1); return { ...r, ...m };
   }
+  // ----- Gün sonu kasa: ödeme grupları ve kasadaki nakit -----
+  // Açılış nakdi bir önceki kapanışta kasada bırakılandır; beklenen = açılış + nakit satış + nakit tahsilat − nakit giderler
+  const grup = s => /^nakit$/i.test(s) ? 'Nakit' : /veresiye/i.test(s) ? 'Veresiye' : /havale|eft|iban/i.test(s) ? 'IBAN' : /kart|pos/i.test(s) ? 'Kart/POS' : 'Online';
+  function kasaGun({ g, hep, kapanis, gun }) {
+    const gr = { Nakit: 0, 'Kart/POS': 0, IBAN: 0, Online: 0, Veresiye: 0 }, det = {}; for (const [s, n] of g?.o || []) { const k = grup(s); gr[k] = k2(gr[k] + n); (det[k] ??= []).push([s, n]); }
+    const once = kapanis.filter(k => k.gun < gun).sort((a, b) => a.gun < b.gun ? 1 : -1)[0] || null, acilis = +once?.birakilan || 0, bu = hep.filter(k => k.tarih === gun && /^nakit$/i.test(k.sekil || ''));
+    const tahsilat = sum(bu, k => k.yon === 'gelir' && k.cari ? k.tutar : 0), gider = sum(bu, k => k.yon === 'gider' ? k.tutar : 0), beklenen = k2(acilis + gr.Nakit + tahsilat - gider), kap = kapanis.find(k => k.gun === gun) || null;
+    return { gr, det, once, acilis, tahsilat: k2(tahsilat), gider: k2(gider), giderler: bu.filter(k => k.yon === 'gider'), beklenen, kap, fark: kap ? k2(+kap.sayilan - beklenen) : 0, alinan: kap ? k2(+kap.sayilan - +kap.birakilan) : 0 };
+  }
   // ----- Stok ve ürün maliyeti -----
   function stokMotor({ stoklar, stokhar, faturalar, urunler, satisay }) {
     const ur = new Map(urunler.map(u => [u.id, u])), rec = (id, st) => sum(ur.get(id)?.recete || [], r => r.stok === st ? +r.miktar || 0 : 0), duz = l => Object.fromEntries(l || []);
@@ -202,5 +211,5 @@
     };
     return { cari, vadeli, hesap: h && son, borc: sum(cari, c => Math.max(0, c.bakiye)), alacak: sum(cari, c => Math.max(0, -c.bakiye)), ay };
   }
-  root.Calc = { k2, adisyon, gunOzet, satisTopla, stokMotor, muhasebe, kasa, num, str, add, diff, monthStart, monthEnd, addMonth, dow, isoWeek, hm, saatFark, gecerli, motor, min, max, sum };
+  root.Calc = { kasaGun, grup, k2, adisyon, gunOzet, satisTopla, stokMotor, muhasebe, kasa, num, str, add, diff, monthStart, monthEnd, addMonth, dow, isoWeek, hm, saatFark, gecerli, motor, min, max, sum };
 })(typeof window === 'undefined' ? globalThis : window);
