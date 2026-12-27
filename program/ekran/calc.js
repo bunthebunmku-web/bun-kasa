@@ -220,7 +220,7 @@
     const ay = (a, b, personel) => {
       const i = t => t >= a && t <= b, g = kasa.filter(k => i(k.tarih)), fs = faturalar.filter(f => i(f.tarih)), kd = f => +f.kdvT || 0, o = kdv / (100 + kdv);
       const satis = sum(g, k => k.yon === 'gelir' && !k.cari && !k.borc ? +k.tutar : 0) + sum(fs, f => f.yon === 'satis' ? +f.tutar : 0), hes = satis * o, al = fs.filter(f => f.yon === 'alis'), ind = sum(al, kd);
-      const alisNet = sum(al, f => f.tutar - kd(f)), diger = sum(g, k => k.yon === 'gider' && !k.cari && !k.fatura ? +k.tutar : 0);
+      const alisNet = sum(al, f => f.tutar - kd(f)), diger = sum(g, k => k.yon === 'gider' && !k.cari && !k.fatura && !k.finans ? +k.tutar : 0);
       return { satis, satisNet: satis - hes, hes, ind, kdvFark: hes - ind, alisNet, diger, personel, kar: satis - hes - alisNet - diger - personel };
     };
     return { cari, vadeli, hesap: h && son, borc: sum(cari, c => Math.max(0, c.bakiye)), alacak: sum(cari, c => Math.max(0, -c.bakiye)), ay };
