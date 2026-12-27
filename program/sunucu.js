@@ -40,7 +40,7 @@ function islem(isler) { fs.writeSync(gunluk, isler.map(i => JSON.stringify(i) + 
 function ac() {
   const ilk = path.join(__dirname, 'ilk-veri.json'), d = oku(yol('veri.json')); yukle(d || oku(ilk));
   try { for (const s of fs.readFileSync(yol('gunluk.jsonl'), 'utf8').split('\n')) if (s) try { uygula(JSON.parse(s)); } catch { console.log('Yarım kalan son satır atlandı'); } } catch (e) { if (e.code !== 'ENOENT') throw e; }
-  const k = oku(yol('kullanici.json')); if (k) { KUL = k.kul; OTR = k.otr; LINK = k.link || ''; VS = k.vs || '0'; } try { XA = oku(yol('excel.json')) || {}; } catch { XA = {}; } kaydet(); if (!d) try { fs.unlinkSync(ilk); } catch { } degisim();
+  const k = oku(yol('kullanici.json')); if (k) { KUL = k.kul; OTR = k.otr; LINK = k.link || ''; VS = k.vs || '0'; } try { XA = oku(yol('excel.json')) || {}; } catch { XA = {}; } eskiSifre(); kaydet(); if (!d) try { fs.unlinkSync(ilk); } catch { } degisim();
 }
 // Programla gelen kayıt değişiklikleri, her biri bir kez
 function degisim() {
@@ -51,8 +51,10 @@ function degisim() {
 // ---------- Kullanıcılar ----------
 const TR = { ş: 's', Ş: 'S', ı: 'i', İ: 'I', ğ: 'g', Ğ: 'G', ü: 'u', Ü: 'U', ö: 'o', Ö: 'O', ç: 'c', Ç: 'C' }, sade = t => String(t ?? '').normalize('NFC').replace(/[şŞıİğĞüÜöÖçÇ]/g, x => TR[x]), kad = t => sade(t).trim().toLowerCase();
 const ozut = (s, tuz) => cr.scryptSync(sade(s), tuz, 32).toString('hex'), sifrele = s => { const tuz = cr.randomBytes(16).toString('hex'); return { tuz, oz: ozut(s, tuz) }; };
-const dogru = (k, s) => cr.timingSafeEqual(Buffer.from(ozut(s, k.tuz), 'hex'), Buffer.from(k.oz, 'hex')), jh = j => cr.createHash('sha256').update(j).digest('hex');
-const garsonAc = () => { const g = new Set(); for (const k of V.kisiler.values()) { if ((k.durum || 'Aktif') !== 'Aktif' || g.has(k.ad)) continue; g.add(k.ad); const p = k.ad.split(' '), ad = KUL.some(u => kad(u.ad) === kad(p[0])) ? k.ad : p[0]; if (!KUL.some(u => kad(u.ad) === kad(ad))) KUL.push({ id: cr.randomBytes(5).toString('hex'), ad, rol: 'garson', yetki: 'pc', ...sifrele('BuN' + p[0].toLocaleLowerCase('tr')) }); } };
+const dogru = (k, s) => !k.ilk && !!k.oz && cr.timingSafeEqual(Buffer.from(ozut(s, k.tuz), 'hex'), Buffer.from(k.oz, 'hex')), jh = j => cr.createHash('sha256').update(j).digest('hex');
+const garsonAc = () => { const g = new Set(); for (const k of V.kisiler.values()) { if ((k.durum || 'Aktif') !== 'Aktif' || g.has(k.ad)) continue; g.add(k.ad); const p = k.ad.split(' '), ad = KUL.some(u => kad(u.ad) === kad(p[0])) ? k.ad : p[0]; if (!KUL.some(u => kad(u.ad) === kad(ad))) KUL.push({ id: cr.randomBytes(5).toString('hex'), ad, rol: 'garson', yetki: 'pc', ilk: true }); } };
+// Eski hazır şifreyi (BuN + ad) hâlâ kullananlar bir sonraki girişte kendi şifresini belirler
+const eskiSifre = () => { let n = 0; for (const u of KUL) if (u.rol !== 'yonetici' && !u.ilk && u.oz && ['BuN' + u.ad.split(' ')[0].toLocaleLowerCase('tr'), 'BuN' + u.ad.split(' ')[0]].some(s => { try { return dogru(u, s); } catch { return false; } })) { u.ilk = true; delete u.tuz; delete u.oz; n++; } if (n) kulYaz(); };
 const yerelMi = r => /^(::1|127\.|::ffff:127\.)/.test(r.socket.remoteAddress || '');
 function kim(r) {
   const j = /(?:^|; )bun=([a-f0-9]{48})/.exec(r.headers.cookie || '')?.[1], h = j && jh(j), o = h && OTR[h], u = o && o.bit > Date.now() && KUL.find(k => k.id === o.kul); if (!u) return null;
@@ -99,8 +101,14 @@ function satirlar(yeni, eski) {
   } return r;
 }
 // Dönen liste gerçekten yazılacak işlemler
+// Kapanan hesap sunucudaki açık hesapla aynı olmalı: ürün, fiyat, ödeme ve indirim oradan alınır; satışsa ödemenin tamamı alınmış olmalı
+const urunIz = l => JSON.stringify(Object.entries(l || {}).filter(([, x]) => x).map(([k, x]) => [k, x.i, +x.n, +x.f]).sort()), icerir = (y, a) => Object.entries(a || {}).every(([k, o]) => !o || JSON.stringify(y?.[k]) === JSON.stringify(o));
+function kapanis(x, a) {
+  if (!a) return x; if (urunIz(x.l) !== urunIz(a.l)) red('Hesap başka yerden değişti, tekrar dene'); if (!icerir(x.od, a.od) || !icerir(x.ip, a.ip)) red('Hesabın ödemeleri değişti, tekrar dene');
+  if (!x.d && C.adisyon(x).kalan > .01) red('Ödemenin tamamı alınmadı, hesap kapanmadı'); return x;
+}
 function izin(q, y, v, b) {
-  const [k, id, fazla] = String(y).split('/'); if (!KOL.includes(k) || !id || fazla !== undefined || id.length > 160) red('Geçersiz kayıt'); if (v !== null && (typeof v !== 'object' || Array.isArray(v))) red('Geçersiz kayıt'); temiz(v); if (k === 'satisay') return []; // Özet her zaman burada hesaplanır
+  const [k, id, fazla] = String(y).split('/'); if (!KOL.includes(k) || !id || fazla !== undefined || id.length > 160 || /^(__proto__|constructor|prototype)$/.test(id)) red('Geçersiz kayıt'); if (v !== null && (typeof v !== 'object' || Array.isArray(v))) red('Geçersiz kayıt'); temiz(v); if (k === 'satisay') return []; // Özet her zaman burada hesaplanır
   const e = V[k].get(id); if (b && !e) { const h = new Red('Kayıt yok'); h.yok = 1; throw h; }
   if (k === 'gunsatis') {
     if (!/^\d{4}-\d\d-\d\d$/.test(id) || !v) red('Geçersiz gün'); if (id < arsivSinir()) red('Bu gün arşivde, değiştirilemez'); let f = v.f || {};
@@ -108,9 +116,11 @@ function izin(q, y, v, b) {
       if (!q.kasa) red('Hesap kasadan alınır'); if (id !== gunu()) red('Gün kapandı'); const g = {};
       for (const [i, x] of Object.entries(f)) {
         const o = e?.f?.[i]; if (!x) { if (o && !sonBen(q, i)) red('Kapanan hesabı yönetici açar'); g[i] = null; continue; }
-        if (o) { alanlar(x, ['l']); for (const l of Object.values(x.l || {})) alanlar(l, ['gn', 'bs']); g[i] = x; } else { if (x.d !== 'zayi' && !V.adisyon.has(i)) red('Açık hesap bulunamadı'); g[i] = { ...x, kapatan: q.u.ad }; yeniKayit.set(i, { k: q.u.id, z: Date.now() }); }
+        if (o) { alanlar(x, ['l']); for (const l of Object.values(x.l || {})) alanlar(l, ['gn', 'bs']); g[i] = x; } else { if (x.d !== 'zayi' && !V.adisyon.has(i)) red('Açık hesap bulunamadı'); g[i] = { ...kapanis(x, V.adisyon.get(i)), kapatan: q.u.ad }; yeniKayit.set(i, { k: q.u.id, z: Date.now() }); }
       } f = g;
-    } else f = Object.fromEntries(Object.entries(f).map(([i, x]) => [i, x && !e?.f?.[i] ? { ...x, kapatan: q.u.ad } : x]));
+    } else f = Object.fromEntries(Object.entries(f).map(([i, x]) => { if (!x || e?.f?.[i]) return [i, x]; const ac = V.adisyon.has(i); if (ac && x.d !== 'zayi' && id !== gunu()) red('Gün değişti, hesabı tekrar kapat'); return [i, { ...(x.d === 'zayi' || !ac ? x : kapanis(x, V.adisyon.get(i))), kapatan: q.u.ad }]; }));
+    // Bir hesap yalnızca bir güne kapanır
+    for (const [i, x] of Object.entries(f)) if (x && !e?.f?.[i]) for (const [t, g] of V.gunsatis) if (t !== id && g.f?.[i]) red('Bu hesap ' + t + ' günü zaten kapandı');
     const yeni = e ? ['gunsatis/' + id, { f }, 1] : ['gunsatis/' + id, { tarih: id, f }], tam = derin(e?.f || {}, f), ay = id.slice(0, 7);
     return [yeni, ['satisay/' + ay, { g: { [id]: C.gunOzet(tam) } }, ...(V.satisay.has(ay) ? [1] : [])]];
   }
@@ -229,7 +239,7 @@ const dosya = (s, ad, ek) => { const p = path.join(EKRAN, ad); s.writeHead(200, 
 const ACIK = ['giris.js', 'font.css', 'tema.css', 'bant.png', 'font1.woff2', 'font2.woff2', 'logo.png', 'simge.ico'], cerez = j => ({ 'Set-Cookie': `bun=${j || ''}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${j ? 2592000 : 0}` });
 const adresler = () => Object.entries(os.networkInterfaces()).filter(([ad]) => !/vethernet|virtual|vmware|vpn|loopback|docker|wsl/i.test(ad)).flatMap(([, l]) => l).filter(a => a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')).map(a => `http://${a.address}:${PORT}`);
 const govde = (r, enc) => new Promise((ok, no) => { let n = 0; const p = []; r.on('data', d => { n += d.length; if (n > (enc || 1e6)) { r.destroy(); no(new Red('Çok büyük')); } else p.push(d); }); r.on('end', () => { try { ok(JSON.parse(Buffer.concat(p).toString('utf8') || '{}')); } catch { no(new Red('Geçersiz istek')); } }); r.on('error', no); });
-const kulGor = u => ({ id: u.id, ad: u.ad, rol: u.rol, yetki: u.yetki });
+const kulGor = u => ({ id: u.id, ad: u.ad, rol: u.rol, yetki: u.yetki, ilk: !!u.ilk });
 async function bak(r, s) {
   const p = decodeURIComponent(r.url.split('?')[0]).slice(1), kuruldu = KUL.some(u => u.rol === 'yonetici');
   if (r.method === 'GET') {
@@ -263,7 +273,10 @@ async function bak(r, s) {
   }
   if (p === 'giris') {
     const x = await govde(r), a = (r.socket.remoteAddress || '') + '|' + kad(x.ad); if (kilit(a)) return yanit(s, 429, { hata: 'Çok fazla yanlış deneme. 5 dakika sonra tekrar dene.' });
-    const u = KUL.find(k => kad(k.ad) === kad(x.ad)); if (!u || !dogru(u, x.sifre || '')) { yanlis(a); return yanit(s, 401, { hata: 'Kullanıcı adı ya da şifre yanlış.' }); } deneme.delete(a);
+    const u = KUL.find(k => kad(k.ad) === kad(x.ad));
+    // İlk giriş: kullanıcı adı doğruysa şifre sorulmaz, kişi kendi şifresini belirler
+    if (u?.ilk) { if (!x.yeni) return yanit(s, 200, { ilk: 1, ad: u.ad }); const y = String(x.yeni); if (y.length < 4) red('Şifre en az 4 karakter olsun'); if (y.length > 200) red('Şifre çok uzun'); if (kad(y) === kad(u.ad) || /^bun/i.test(y) && kad(y.slice(3)) === kad(u.ad.split(' ')[0])) red('Adınla aynı ya da eski hazır şifre olamaz'); Object.assign(u, sifrele(y)); delete u.ilk; kulYaz(); deneme.delete(a); return yanit(s, 200, { ok: 1 }, cerez(otur(u))); }
+    if (!u || !dogru(u, x.sifre || '')) { yanlis(a); return yanit(s, 401, { hata: 'Kullanıcı adı ya da şifre yanlış.' }); } deneme.delete(a);
     const e = kim(r); return yanit(s, 200, { ok: 1 }, cerez(otur(u, u.rol === 'yonetici' && e && !e.yon ? /bun=([a-f0-9]{48})/.exec(r.headers.cookie)[1] : '')));
   }
   const q = kim(r); if (!q) return yanit(s, 401, { hata: 'Giriş yap' });
@@ -280,7 +293,8 @@ async function bak(r, s) {
     const x = await govde(r); let u = x.id && KUL.find(k => k.id === x.id); if (x.id && !u) red('Kullanıcı bulunamadı');
     if (x.sil) { if (u.id === q.u.id) red('Kendini silemezsin'); KUL = KUL.filter(k => k !== u); } else {
       const ad = String(x.ad || '').trim(); if (!ad) red('Kullanıcı adını yaz'); if (KUL.some(k => k !== u && kad(k.ad) === kad(ad))) red('Bu kullanıcı adı var'); const rol = u?.rol || 'garson', en = rol === 'yonetici' ? 8 : 4;
-      if ((!u || x.sifre) && String(x.sifre || '').length < en) red(`Şifre en az ${en} karakter olsun`); if (!u) KUL.push(u = { id: cr.randomBytes(5).toString('hex'), rol, yetki: 'pc' }); u.ad = ad; if (rol !== 'yonetici' && ['siparis', 'pc', 'her'].includes(x.yetki)) u.yetki = x.yetki; if (x.sifre) Object.assign(u, sifrele(x.sifre));
+      if ((rol === 'yonetici' ? !u || x.sifre : x.sifre) && String(x.sifre || '').length < en) red(`Şifre en az ${en} karakter olsun`); if (!u) KUL.push(u = { id: cr.randomBytes(5).toString('hex'), rol, yetki: 'pc', ...(x.sifre ? {} : { ilk: true }) }); u.ad = ad; if (rol !== 'yonetici' && ['siparis', 'pc', 'her'].includes(x.yetki)) u.yetki = x.yetki; if (x.sifre) { Object.assign(u, sifrele(x.sifre)); delete u.ilk; }
+      if (x.sifirla && rol !== 'yonetici') { u.ilk = true; delete u.tuz; delete u.oz; x.sifre = 1; }
     }
     for (const h in OTR) if (OTR[h].kul === u.id && h !== q.h && (x.sil || x.sifre)) delete OTR[h]; kulYaz(); akisKes(a => a.u.id === u.id && a.h !== q.h); return yanit(s, 200, { ok: 1 });
   }
