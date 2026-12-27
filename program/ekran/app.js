@@ -15,7 +15,7 @@ const rnd = () => Math.random().toString(36).slice(2, 8);
 const sayi = s => { const n = parseFloat(String(s ?? '').trim().replace(/[₺\s]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isFinite(n) ? n : 0; };
 const yy = t => t.slice(2).replace(/-/g, '');
 
-const KOL = ['kisiler', 'ucretler', 'vardiyalar', 'gunler', 'odemeler', 'performans', 'ayar', 'kasa', 'urunler', 'adisyon', 'gunsatis', 'satisay', 'stok', 'stokhar', 'cari', 'fatura', 'musteri', 'kasagun'];
+const KOL = ['kisiler', 'ucretler', 'vardiyalar', 'gunler', 'odemeler', 'performans', 'ayar', 'kasa', 'urunler', 'adisyon', 'gunsatis', 'satisay', 'stok', 'stokhar', 'cari', 'fatura', 'musteri', 'kasagun', 'borc'];
 const SV = Object.fromEntries(KOL.map(k => [k, new Map()])), V = Object.fromEntries(KOL.map(k => [k, new Map()])), hazir = new Set();
 let IS = {}, db = null, indir = null, hata = '', M, AYAR, PLAN, S = { sek: 'ana', gun: isGunu(), ay: C.monthStart(bugun()), hafta: isGunu(), tum: false, kp: 'gun', kg: isGunu() };
 
@@ -24,7 +24,7 @@ function kur() {
   AYAR = { aylikSaat: 225, mesaiKatsayi: 1.5, ilkAy: C.monthStart(bugun()), kayitBas: bugun(), tanimlar: [], perf: PERF, gelirKat: GELIR, giderKat: GIDER, ...g };
   PLAN = V.ayar.get('plan')?.bloklar || [];
   M = C.motor({ kisiler: L('kisiler').sort((a, b) => (a.sira || 0) - (b.sira || 0)), ucretler: L('ucretler'), vardiyalar: L('vardiyalar'), gunler: L('gunler'), odemeler: L('odemeler'), ayar: AYAR }, bugun());
-  M.v = L('vardiyalar'); M.o = L('odemeler').sort((a, b) => a.tarih < b.tarih ? 1 : -1); M.p = L('performans'); M.u = L('ucretler'); M.kas = L('kasa'); M.k = C.kasa(M.kas, M.o); M.kg = L('kasagun');
+  M.v = L('vardiyalar'); M.o = L('odemeler').sort((a, b) => a.tarih < b.tarih ? 1 : -1); M.p = L('performans'); M.u = L('ucretler'); M.kas = L('kasa'); M.k = C.kasa(M.kas, M.o); M.kg = L('kasagun'); M.bo = C.borclar(L('borc'), M.kas, bugun());
   IS = { masa: 10, kdv: 10, kategoriler: [], sabit: [], hesap: null, ...(V.ayar.get('isletme') || {}) };
   M.ur = L('urunler').sort((a, b) => (a.sira || 0) - (b.sira || 0)); M.ac = L('adisyon').sort((a, b) => a.ac - b.ac); M.sy = L('satisay'); M.gs = V.gunsatis; M.sh = L('stokhar'); M.f = L('fatura').sort((a, b) => a.tarih < b.tarih ? 1 : -1);
   M.st = C.stokMotor({ stoklar: L('stok').sort((a, b) => a.ad.localeCompare(b.ad, 'tr')), stokhar: M.sh, faturalar: M.f, urunler: M.ur, satisay: M.sy });
@@ -172,11 +172,11 @@ function kasaEkr() {
   const tablo = (bas, l, adi, nereye) => `<section${bas === 'Gün gün' ? ' id="gungun"' : ''}><h2>${bas}</h2><table class="dar"><thead><tr><th></th><th>Gelir</th><th>Gider</th><th>Kalan</th></tr></thead><tbody>${l.map(x => `<tr><td><button class="duz" data-g="kgit" data-t="${x.a}" data-p="${nereye}">${adi(x)}</button></td><td>${tn(x.gelir)}</td><td>${tn(x.gider)}</td><td class="${x.net < -.5 ? 'r' : ''}">${tn(x.net)}</td></tr>`).join('')}</tbody><tfoot><tr><td>Toplam</td><td>${tn(r.gelir)}</td><td>${tn(r.gider)}</td><td class="${r.net < -.5 ? 'r' : ''}">${tn(r.net)}</td></tr></tfoot></table></section>`;
   const sec = `<div class="cip dort" role="group" aria-label="Dönem">${KP.map(([k, l]) => `<button data-g="kp" data-t="${k}" aria-pressed="${k === p}">${l}</button>`).join('')}</div>`;
   if (gun) {
-    const sat = k => `<button class="satir" data-g="${k.odeme ? 'odeduz' : k.fatura ? 'fatkasa' : k.cari ? 'para' : k.yon === 'gelir' ? 'kgelir' : 'kgider'}" data-id="${esc(k.id)}"><span><b>${esc(k.kat)}</b>${k.not || k.sekil ? `<br><span class="mute">${esc([k.not, k.sekil].filter(Boolean).join(', '))}</span>` : ''}</span><b class="sag">${para(k.tutar)}</b></button>`, L = y => r.kayit.filter(k => k.yon === y), ek = [...new Set([...K.eksik(C.add(bg, -30), C.add(bg, -1)), ...aktarilmamis()])].sort().filter(t => t !== a);
+    const sat = k => `<button class="satir" data-g="${k.odeme ? 'odeduz' : k.borc ? 'borcd' : k.fatura ? 'fatkasa' : k.cari ? 'para' : k.yon === 'gelir' ? 'kgelir' : 'kgider'}" data-id="${esc(k.borc || k.id)}"><span><b>${esc(k.kat)}</b>${k.not || k.sekil ? `<br><span class="mute">${esc([k.not, k.sekil].filter(Boolean).join(', '))}</span>` : ''}</span><b class="sag">${para(k.tutar)}</b></button>`, L = y => r.kayit.filter(k => k.yon === y), ek = [...new Set([...K.eksik(C.add(bg, -30), C.add(bg, -1)), ...aktarilmamis()])].sort().filter(t => t !== a);
     return `${ek.length ? `<div class="uyari"><b>Geliri girilmemiş gün:</b>${ek.slice(-6).map(t => `<button data-g="kgunat" data-t="${t}">${kisa(t)} ${GK[C.dow(t)]}</button>`).join('')}${ek.length > 6 ? `<span>ve ${ek.length - 6} gün daha</span>` : ''}</div>` : ''}
     <section>${sec}<div class="ikibt"><button class="k" data-g="kgelir">${L('gelir').length ? 'Geliri düzelt' : 'Gelir gir'}</button><button class="s" data-g="kgider">+ Gider ekle</button></div></section>
     <section><div class="bas"><h2>Gelir</h2><b>${para(r.gelir)}</b></div>${L('gelir').map(sat).join('') || '<p class="bos">Bu günün geliri girilmedi.</p>'}</section>
-    <section><div class="bas"><h2>Gider</h2><b>${para(r.gider)}</b></div>${L('gider').map(sat).join('') || '<p class="bos">Bu gün gider yok.</p>'}<p class="mute sm" style="margin-top:12px">Personel ödemeleri Ödeme bölümünden kendiliğinden gelir.</p></section>
+    <section><div class="bas"><h2>Gider</h2><b>${para(r.gider)}</b></div>${L('gider').map(sat).join('') || '<p class="bos">Bu gün gider yok.</p>'}<p class="mute sm" style="margin-top:12px">Personel ödemeleri Ödeme bölümünden, borç ödemeleri Borçlar'dan kendiliğinden gelir.</p><button data-g="ac" data-sk="borc" style="margin-top:10px">Borçlar ve alacaklar</button></section>
     <section><div class="bas"><h2>Kalemler</h2><button data-g="kkat">Değiştir</button></div><p class="mute">Gelir: ${esc(AYAR.gelirKat.join(', '))}</p><p class="mute">Gider: ${esc(AYAR.giderKat.join(', '))}</p></section>`;
   }
   const pr = K.parca(p, S.kg), mx = Math.max(1, ...pr.flatMap(x => [x.gelir, x.gider])), o = K.onceki(p, S.kg, bg), ad = { hafta: 'hafta', ay: 'ay', yil: 'yıl' }[p], etk = (x, i) => p === 'yil' ? AY[i].slice(0, 3) : p === 'hafta' ? GK[i] : (i % 5 === 0 || i === pr.length - 1) && !(i === pr.length - 2 || (i % 5 === 0 && pr.length - 1 - i < 3 && i !== pr.length - 1)) ? i + 1 : '';

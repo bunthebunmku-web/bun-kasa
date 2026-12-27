@@ -135,7 +135,7 @@
     const haftalar = g => { const [a, b] = donem('ay', g), r = []; for (let t = a; t <= b;) { const s = min(add(t, 6 - dow(t)), b); r.push(ara(t, s)); t = add(s, 1); } return r; };
     // Süren dönem, öncekinin aynı gün sayısıyla kıyaslanır
     const onceki = (tur, g, bugun) => { const [a, b] = donem(tur, g), [x, y] = donem(tur, kaydir(tur, a, -1)), suren = a <= bugun && bugun < b; return { suren, ...ara(x, suren ? min(add(x, diff(bugun, a)), y) : y) }; };
-    const gunluk = k => k.yon === 'gelir' && !k.cari, ilk = hep.find(gunluk)?.tarih;
+    const gunluk = k => k.yon === 'gelir' && !k.cari && !k.borc, ilk = hep.find(gunluk)?.tarih;
     const eksik = (a, b) => { const r = []; if (!ilk) return r; const var_ = new Set(hep.filter(gunluk).map(k => k.tarih)); for (let t = max(a, ilk); t <= b; t = add(t, 1)) if (!var_.has(t)) r.push(t); return r; };
     return { hep, donem, kaydir, ara, parca, haftalar, onceki, eksik };
   }
@@ -169,8 +169,22 @@
   function kasaGun({ g, hep, kapanis, gun }) {
     const gr = { Nakit: 0, 'Kart/POS': 0, IBAN: 0, Online: 0, Veresiye: 0 }, det = {}; for (const [s, n] of g?.o || []) { const k = grup(s); gr[k] = k2(gr[k] + n); (det[k] ??= []).push([s, n]); }
     const once = kapanis.filter(k => k.gun < gun).sort((a, b) => a.gun < b.gun ? 1 : -1)[0] || null, acilis = +once?.birakilan || 0, gunun = hep.filter(k => k.tarih === gun), bu = gunun.filter(k => /^nakit$/i.test(k.sekil || '')), dig = gunun.filter(k => k.yon === 'gider' && !/^nakit$/i.test(k.sekil || ''));
-    const tahsilat = sum(bu, k => k.yon === 'gelir' && k.cari ? k.tutar : 0), gider = sum(bu, k => k.yon === 'gider' ? k.tutar : 0), beklenen = k2(acilis + gr.Nakit + tahsilat - gider), kap = kapanis.find(k => k.gun === gun) || null;
+    const tahsilat = sum(bu, k => k.yon === 'gelir' && (k.cari || k.borc) ? k.tutar : 0), gider = sum(bu, k => k.yon === 'gider' ? k.tutar : 0), beklenen = k2(acilis + gr.Nakit + tahsilat - gider), kap = kapanis.find(k => k.gun === gun) || null;
     return { gr, det, once, acilis, tahsilat: k2(tahsilat), gider: k2(gider), giderler: bu.filter(k => k.yon === 'gider'), digerGider: k2(sum(dig, k => k.tutar)), digerler: dig, satis: k2(sum(Object.values(gr), n => n)), beklenen, kap, fark: kap ? k2(+kap.sayilan - beklenen) : 0, alinan: kap ? k2(+kap.sayilan - +kap.birakilan) : 0 };
+  }
+  // ----- Borçlar ve alacaklar (personel dışı) -----
+  // Ödemeler Gelir gider'e borc alanıyla yazılır; kalan = tutar − ödemeler. Taksitliyse aylık eşit taksit, ödemeler sırayla düşer.
+  // Ayın aynı günü; kısa ayda son gün (31 Ocak + 1 ay = 28/29 Şubat)
+  const ayEkle = (t, n) => { const [y, m, d] = t.split('-').map(Number), a = new Date(Date.UTC(y, m - 1 + n, 1)), son = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + 1, 0)).getUTCDate(); return `${a.getUTCFullYear()}-${String(a.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(d, son)).padStart(2, '0')}`; };
+  function borclar(liste, kasa, bugun) {
+    return liste.map(b => {
+      const od = kasa.filter(k => k.borc === b.id).sort((x, y) => x.tarih < y.tarih ? -1 : 1), odenen = k2(sum(od, k => +k.tutar || 0)), tutar = +b.tutar || 0, kalan = k2(Math.max(0, tutar - odenen)), n = Math.max(0, Math.round(+b.taksit || 0));
+      let taksitler = [], gecikmis = 0, sonraki = null;
+      if (n > 1 && b.vade) { const t = Math.floor(tutar / n * 100) / 100; let top = 0; taksitler = Array.from({ length: n }, (_, i) => { const m = i === n - 1 ? k2(tutar - t * (n - 1)) : t; top = k2(top + m); return { no: i + 1, tarih: ayEkle(b.vade, i), tutar: m, odendi: odenen >= top - .005, kalan: k2(Math.min(m, Math.max(0, top - odenen))) }; });
+        gecikmis = k2(Math.max(0, sum(taksitler.filter(x => x.tarih < bugun), x => x.tutar) - odenen)); sonraki = taksitler.find(x => !x.odendi) || null; }
+      else { gecikmis = b.vade && b.vade < bugun ? kalan : 0; sonraki = kalan > 0 ? { tarih: b.vade || '', kalan } : null; }
+      return { ...b, tutar, od, odenen, kalan, taksitler, gecikmis, sonraki, bitti: kalan <= .005 };
+    });
   }
   // ----- Stok ve ürün maliyeti -----
   function stokMotor({ stoklar, stokhar, faturalar, urunler, satisay }) {
@@ -205,11 +219,11 @@
       for (const o of odemeler) if (o.tarih > h.tarih) ek(yer(o.sekil), -o.tutar); }
     const ay = (a, b, personel) => {
       const i = t => t >= a && t <= b, g = kasa.filter(k => i(k.tarih)), fs = faturalar.filter(f => i(f.tarih)), kd = f => +f.kdvT || 0, o = kdv / (100 + kdv);
-      const satis = sum(g, k => k.yon === 'gelir' && !k.cari ? +k.tutar : 0) + sum(fs, f => f.yon === 'satis' ? +f.tutar : 0), hes = satis * o, al = fs.filter(f => f.yon === 'alis'), ind = sum(al, kd);
+      const satis = sum(g, k => k.yon === 'gelir' && !k.cari && !k.borc ? +k.tutar : 0) + sum(fs, f => f.yon === 'satis' ? +f.tutar : 0), hes = satis * o, al = fs.filter(f => f.yon === 'alis'), ind = sum(al, kd);
       const alisNet = sum(al, f => f.tutar - kd(f)), diger = sum(g, k => k.yon === 'gider' && !k.cari && !k.fatura ? +k.tutar : 0);
       return { satis, satisNet: satis - hes, hes, ind, kdvFark: hes - ind, alisNet, diger, personel, kar: satis - hes - alisNet - diger - personel };
     };
     return { cari, vadeli, hesap: h && son, borc: sum(cari, c => Math.max(0, c.bakiye)), alacak: sum(cari, c => Math.max(0, -c.bakiye)), ay };
   }
-  root.Calc = { kasaGun, grup, k2, adisyon, gunOzet, satisTopla, stokMotor, muhasebe, kasa, num, str, add, diff, monthStart, monthEnd, addMonth, dow, isoWeek, hm, saatFark, gecerli, motor, min, max, sum };
+  root.Calc = { borclar, kasaGun, grup, k2, adisyon, gunOzet, satisTopla, stokMotor, muhasebe, kasa, num, str, add, diff, monthStart, monthEnd, addMonth, dow, isoWeek, hm, saatFark, gecerli, motor, min, max, sum };
 })(typeof window === 'undefined' ? globalThis : window);

@@ -3,7 +3,7 @@
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), cr = require('crypto'), { spawn } = require('child_process'), zlib = require('zlib');
 require('./ekran/calc.js'); const C = globalThis.Calc;
 const PORT = +process.env.BUN_PORT || 3535, KLASOR = process.env.BUN_VERI || path.join(process.env.LOCALAPPDATA || os.homedir(), 'BuNKasa'), EKRAN = path.join(__dirname, 'ekran');
-const KOL = ['kisiler', 'ucretler', 'vardiyalar', 'gunler', 'odemeler', 'performans', 'ayar', 'kasa', 'urunler', 'adisyon', 'gunsatis', 'satisay', 'stok', 'stokhar', 'cari', 'fatura', 'musteri', 'kasagun'];
+const KOL = ['kisiler', 'ucretler', 'vardiyalar', 'gunler', 'odemeler', 'performans', 'ayar', 'kasa', 'urunler', 'adisyon', 'gunsatis', 'satisay', 'stok', 'stokhar', 'cari', 'fatura', 'musteri', 'kasagun', 'borc'];
 const yol = a => path.join(KLASOR, a), oku = a => { try { return JSON.parse(fs.readFileSync(a, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
 const gunu = z => { const d = new Date((z || Date.now()) - 5 * 36e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
