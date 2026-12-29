@@ -113,7 +113,8 @@ const IKON = { musteri: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M4 21c0-4.500 3.500-7
 const ANA = [['adisyon', 'Adisyon'], ['kasa', 'Gelir gider'], ['muh', 'Muhasebe'], ['borc', 'Borçlar'], ['stok', 'Stok'], ['musteri', 'Müşteriler'], ['bugun', 'Vardiya'], ['odeme', 'Maaş ödemeleri'], ['plan', 'Haftalık plan'], ['rapor', 'Personel raporu'], ['ekip', 'Ekip'], ['yon', 'Yönetim']];
 function anaEkr() {
   $('#ust').innerHTML = window.LOGO ? `<h1 class="marka"><img src="${window.LOGO}" alt="BuN the BuN"><span>${esc(IS.ad || 'HMKÜ Şubesi')}</span></h1>` : `<h1>${esc(IS.ad || 'BuN the BuN HMKÜ')}</h1>`;
-  return `<section><div class="izgara">${(YON_ ? ANA : ANA.filter(x => ['adisyon', 'musteri'].includes(x[0]))).map(([k, ad]) => `<button class="kutucuk" data-g="ac" data-sk="${k}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${IKON[k]}"/></svg><b>${ad}</b></button>`).join('')}</div></section>`;
+  const gv = YON_ ? [!BEN.kk && 'şifreni unutursan diye kurtarma kodu', !BEN.dy && 'yedeğin başka bir yere kopyası'].filter(Boolean) : [];
+  return `${gv.length ? `<div class="uyari"><b>Eksik:</b><span>${gv.join(', ')}</span><button data-g="ac" data-sk="kullanici">Kur</button></div>` : ''}<section><div class="izgara">${(YON_ ? ANA : ANA.filter(x => ['adisyon', 'musteri'].includes(x[0]))).map(([k, ad]) => `<button class="kutucuk" data-g="ac" data-sk="${k}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${IKON[k]}"/></svg><b>${ad}</b></button>`).join('')}</div></section>`;
 }
 
 // ---------- Bugün ----------

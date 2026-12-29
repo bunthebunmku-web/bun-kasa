@@ -1,9 +1,12 @@
 const $ = i => document.getElementById(i), K = DURUM === 'kur', hata = t => $('h').textContent = t;
 const yolla = async (y, v) => { try { const r = await fetch(y, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(v) }), j = await r.json(); if (!r.ok) { hata(j.hata || 'Olmadı, tekrar dene.'); return 0; } return j; } catch { hata('Kasa bilgisayarına ulaşılamadı.'); return 0; } };
 $('b').textContent = K ? 'Yönetici hesabını aç' : DURUM === 'bekle' ? 'Kurulum bekleniyor' : 'Giriş yap'; $('a').textContent = K ? 'Maaş, ödeme ve raporları sadece bu hesap görür. Şifreyi kimseyle paylaşma.' : DURUM === 'bekle' ? 'Önce kasa bilgisayarında yönetici hesabı açılmalı, sonra bu sayfayı yenile.' : ''; $('d').textContent = K ? 'Hesabı aç' : 'Giriş yap'; $('al').hidden = DURUM === 'bekle'; $('ik').hidden = $('yd').hidden = !K; if (K) $('sf').autocomplete = 'new-password';
-let ILK = false;
+let ILK = false, KKM = false; $('unut').hidden = !(DURUM === 'giris' && window.PCDE);
+// Yönetici şifresini unuttuysa: kurtarma koduyla yeni şifre
+$('unut').onclick = () => { KKM = true; ILK = false; hata(''); $('ad').readOnly = false; $('b').textContent = 'Yeni yönetici şifresi'; $('a').textContent = 'Kullanıcılar sayfasında oluşturduğun kurtarma kodunu yaz, yeni şifreni belirle. Bu sadece kasa bilgisayarında çalışır.'; $('kk').hidden = $('ik').hidden = false; $('sfl').textContent = 'Yeni şifre (en az 8 karakter)'; $('unut').hidden = true; $('sf').value = $('s2').value = ''; $('sf').autocomplete = 'new-password'; $('d').textContent = 'Şifreyi değiştir ve gir'; $('kod').focus(); };
 $('f').onsubmit = async e => {
   e.preventDefault(); hata(''); const ad = $('ad').value.trim(), sifre = $('sf').value;
+  if (KKM) { if (!ad || !$('kod').value.trim()) return hata('Kullanıcı adını ve kurtarma kodunu yaz.'); if (sifre.length < 8) return hata('Yeni şifre en az 8 karakter olsun.'); if (sifre !== $('s2').value) return hata('Şifreler aynı değil.'); if (await yolla('giris', { ad, kod: $('kod').value, yeni: sifre })) { alert('Şifren değişti. Kurtarma kodu kullanıldı, Kullanıcılar sayfasından yenisini oluştur.'); location.replace('/'); } return; }
   if (ILK) { if (sifre.length < 4) return hata('Şifre en az 4 karakter olsun.'); if (sifre !== $('s2').value) return hata('Şifreler aynı değil.'); if (await yolla('giris', { ad, yeni: sifre })) location.replace('/'); return; }
   if (!ad || (!sifre && K)) return hata(K ? 'Kullanıcı adını ve şifreyi yaz.' : 'Kullanıcı adını yaz.'); if (K && sifre !== $('s2').value) return hata('Şifreler aynı değil.');
   const j = await yolla(K ? 'kur' : 'giris', { ad, sifre }); if (!j) return;
